@@ -75,7 +75,7 @@ import sharp from 'sharp';
 import { loadIngestSecret } from '../local-secrets.mjs';
 import { limitOf, limitedEntry, reportUntil, usableAccount } from '../src/readerLimits.js';
 import { chooseReading, secondReadReason, secondReadsAllowed } from '../src/offers/secondRead.js';
-import { accountEnv, loginOf, readerAccounts } from './login.mjs';
+import { accountEnv, loginOf, offAccounts, readerAccounts } from './login.mjs';
 
 const ENGINE = process.env.ENGINE_URL || 'https://brochure-engine.tamamoooo.workers.dev';
 const PER_CALL = 10;
@@ -190,11 +190,14 @@ async function reportLimit() {
 // with how it signs in (a one-year token: renew by when). Never a token.
 function accountsNow() {
   const at = Date.now();
-  return Object.fromEntries(ACCOUNTS.map((a) => {
-    const s = state[a.name];
-    const out = Date.parse(s?.until) > at ? { state: s.kind, until: s.until } : { state: 'ok' };
-    return [a.name, { ...out, ...loginOf(a) }];
-  }));
+  return Object.fromEntries([
+    ...ACCOUNTS.map((a) => {
+      const s = state[a.name];
+      const out = Date.parse(s?.until) > at ? { state: s.kind, until: s.until } : { state: 'ok' };
+      return [a.name, { ...out, ...loginOf(a) }];
+    }),
+    ...offAccounts().map((name) => [name, { state: 'off' }]),
+  ]);
 }
 
 // --- one Haiku call ---------------------------------------------------------------
@@ -307,11 +310,27 @@ function rereadDone() {
 // --check-logins: one tiny call on each account. One that answers is usable
 // again at once (its sign-in or limit note is cleared); prints no token.
 async function checkLogins() {
+  if (offAccounts().length) log({ check: 'off', accounts: offAccounts() });
   for (const account of ACCOUNTS) {
     const t = Date.now();
     let result;
+    let email = null;
     try {
-      const raw = await askOnce('Reply with exactly {"ok":true}', account, 'claude-haiku-5-5');
+      // Which Claude account this login really is (shown here only).
+      const q = query({
+        prompt: 'Reply with exactly {"ok":true}',
+        options: {
+          model: 'claude-haiku-5-5', tools: [], settingSources: [], strictMcpConfig: true, mcpServers: {},
+          maxTurns: 1, persistSession: false, env: accountEnv(account),
+        },
+      });
+      email = (await q.accountInfo().catch(() => null))?.email || null;
+      let raw = null;
+      for await (const m of q) {
+        if (m.type !== 'result') continue;
+        if (m.subtype !== 'success' || m.is_error) throw new Error(String(m.result || m.subtype).slice(0, 160));
+        raw = m.result;
+      }
       result = /"ok"\s*:\s*true/.test(String(raw)) ? 'ok' : `odd reply: ${String(raw).slice(0, 80)}`;
     } catch (err) {
       result = `FAILED: ${String(err?.message || err).slice(0, 160)}`;
@@ -326,7 +345,7 @@ async function checkLogins() {
         /* the note ends by itself */
       }
     }
-    log({ check: account.name, ...loginOf(account), result, ms: Date.now() - t });
+    log({ check: account.name, email, ...loginOf(account), result, ms: Date.now() - t });
   }
 }
 

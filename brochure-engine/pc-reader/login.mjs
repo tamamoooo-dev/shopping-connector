@@ -13,6 +13,12 @@
 //   backup  %USERPROFILE%\.claude-backup (login-backup.cmd), or READER_BACKUP_DIR
 // A token is never printed or logged; only whether there is one and when it
 // was saved (it lasts a year from then).
+//
+// An account can be kept OUT of both readers with an empty file
+// %USERPROFILE%\.claude-reader\<account>.off (2026-12-02, owner: "Let haiku
+// use Majed.60 otherwise we wouldn't be able to finish the task because it is
+// using our limit": the backup, majed_50, is the owner's own working account).
+// Delete the file to let the readers use it again.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -33,6 +39,7 @@ function savedToken(name) {
 
 // [{ name, configDir, token?, tokenSavedAt? }]. The backup counts once it is
 // signed in or has a token.
+export const isOff = (name) => existsSync(join(TOKEN_DIR, `${name}.off`));
 export function readerAccounts() {
   const main = savedToken('main');
   const backup = savedToken('backup');
@@ -40,8 +47,10 @@ export function readerAccounts() {
   return [
     { name: 'main', configDir: null, ...(main || {}) },
     ...(backup || backupSignedIn ? [{ name: 'backup', configDir: BACKUP_DIR, ...(backup || {}) }] : []),
-  ];
+  ].filter((a) => !isOff(a.name));
 }
+// The accounts kept out (<name>.off), for the ops card.
+export const offAccounts = () => ['main', 'backup'].filter(isOff);
 
 // The environment a call on this account runs with.
 export function accountEnv(account, extra = {}) {
