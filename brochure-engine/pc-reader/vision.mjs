@@ -186,6 +186,27 @@ async function reportLimit() {
   }
   log({ limited: true, until, reads: out.reads, accounts });
 }
+// Reading again before a limit told to the engine has ended (2026-12-02: a
+// new sign-in for majed.60 while the engine still had "out until 12:37"): the
+// engine is told at once, or it keeps Mistral reading and the ops card shows
+// Mistral's speed until that time. A time already past = Haiku reads again.
+async function clearReportedLimit() {
+  const told = readState().visionReported;
+  if (!(Date.parse(told?.until) > Date.now())) return;
+  const out = await engine('/vision/reader/limit', {
+    method: 'POST', body: JSON.stringify({ until: new Date().toISOString(), accounts: accountsNow() }),
+  });
+  const fresh = readState();
+  delete fresh.visionReported;
+  state = fresh;
+  try {
+    writeFileSync(STATE_FILE, JSON.stringify(fresh, null, 2));
+  } catch {
+    /* cleared again next run */
+  }
+  log({ limitCleared: true, was: told.until, reads: out.reads });
+}
+
 // Each account in a word for the ops card: reading | limit | signin | unknown,
 // with how it signs in (a one-year token: renew by when). Never a token.
 function accountsNow() {
@@ -389,6 +410,7 @@ async function main() {
     await reportLimit();
     return;
   }
+  if (!REREAD) await clearReportedLimit().catch((err) => run.errors.push(`clear limit: ${String(err?.message || err).slice(0, 100)}`));
 
   const seen = new Set(); // dispatched this run
   const tries = new Map(); // id -> calls it was in
