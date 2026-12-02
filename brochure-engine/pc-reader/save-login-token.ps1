@@ -24,17 +24,26 @@ $file = Join-Path $dir "$Account.token"
 Write-Host ''
 Write-Host "Saving a one-year sign-in for the '$Account' account ($who)." -ForegroundColor Cyan
 Write-Host "1. A browser page opens. Make sure claude.ai there is signed in as $who, then approve."
-Write-Host '2. This window then prints a long token (it starts with sk-ant-). Copy it.'
-Write-Host '3. Paste it when asked below (it will not show on screen).'
+Write-Host '2. This window then prints a long token (it starts with sk-ant-). Copy it (select it, or press c).'
+Write-Host '3. Come back here and just press Enter: the token is taken from the clipboard,'
+Write-Host '   then the clipboard is cleared. Never paste the token anywhere else.'
 Write-Host ''
 & claude setup-token
 Write-Host ''
-$secure = Read-Host -AsSecureString "Paste the token for '$Account' ($who) and press Enter"
+# 2026-12-02: the owner pasted the token into another PowerShell window and
+# into a chat. Now it is taken straight from the clipboard; pasting it at the
+# hidden prompt still works.
+$secure = Read-Host -AsSecureString "Copy the token for '$Account' ($who), then press Enter here"
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
   $token = ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)).Trim()
 } finally {
   [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+}
+if (-not $token) {
+  $token = ((Get-Clipboard -Raw) -as [string])
+  if ($token) { $token = $token.Trim() }
+  Set-Clipboard -Value ' '
 }
 if (-not $token.StartsWith('sk-ant-')) {
   Write-Host 'That does not look like a Claude token (it should start with sk-ant-). Nothing saved.' -ForegroundColor Red
