@@ -45,6 +45,7 @@ import {
   unhealthyStores,
   failedStores,
   visionProgress,
+  enrichRate,
   queueSnapshot,
   recoverySnapshot,
   cronMonitor,
@@ -84,6 +85,7 @@ import {
 } from '../offers/visionModel.js';
 import {
   normalizeVisionReader,
+  visionLive,
   visionReaderGate,
   writeVisionReaderSetting,
 } from '../offers/visionReader.js';
@@ -1541,6 +1543,16 @@ async function apiRoute(request, ctx, url, sub) {
       }
       case 'vision/reader': // who reads Stage 1 now: Haiku on the PC or Mistral
         return opsJson(await visionReaderGate({ objectStore: ctx.objectStore, db: ctx.db || null }));
+      case 'vision/live': { // who reads + the live bar and finish time (polled every 30 s)
+        const now = new Date();
+        const [gate, coverage] = await Promise.all([
+          visionReaderGate({ objectStore: ctx.objectStore, db: ctx.db || null, now }),
+          ctx.enrichStore ? ctx.enrichStore.coverage(todayISO()).catch(() => null) : null,
+        ]);
+        // Mistral's speed only while Mistral reads (the audit read is skipped otherwise).
+        const mistral = gate.reader === 'mistral' ? await enrichRate(ctx, { now, windowHours: 1 }).catch(() => null) : null;
+        return opsJson({ ...gate, live: visionLive({ coverage, gate, mistralPerHour: mistral?.perHour ?? null, now }) });
+      }
       case 'queue': // §4 Queue Monitor
         return opsJson(await queueSnapshot(ctx));
       // --- S5.7 Recovery Queue (C-8, C-9) ----------------------------------

@@ -762,6 +762,10 @@ const post = (ctx, path, body, headers = {}) =>
   const prog = await (await req(ctx, '/api/progress', { headers: auth })).json();
   check('progress shape', prog.coverage === 80 && prog.registryProducts === 25 && prog.sightings === 120 && prog.remaining === 10 && prog.nextCron !== null);
 
+  const live = await (await req(ctx, '/api/vision/live', { headers: auth })).json();
+  check('vision/live: who reads + the bar from the same counts as progress',
+    live.reader && live.live && live.live.waiting === prog.remaining && live.live.withCrop > 0 && 'finishAt' in live.live);
+
   const q = await (await req(ctx, '/api/queue', { headers: auth })).json();
   check('queue snapshot buckets', q.vision.queued === 10 && q.resolution.minted === 80 && q.resolution.deferred === 6);
 
@@ -779,8 +783,12 @@ const post = (ctx, path, body, headers = {}) =>
   // The Vision tab rebuilt 2026-11-19 (owner: "keep only what matters").
   check('inspector badges name the reader (Haiku / Mistral), no retired-model legend',
     CONSOLE_HTML.includes('function readerOf(') && !CONSOLE_HTML.includes('enrichDot'));
-  check('Vision polling: who reads every minute, corpus-wide counts every 10 minutes',
-    /startPoll\(loadVisionReader, 60000, loadProgress, 600000\)/.test(CONSOLE_HTML));
+  // The live bar and finish time (owner, 2026-12-02): who reads + the bar
+  // every 30 seconds, the other corpus-wide counts every 10 minutes.
+  check('Vision polling: who reads and the live bar every 30 s, corpus-wide counts every 10 minutes',
+    /startPoll\(loadVisionReader, 30000, loadProgress, 600000\)/.test(CONSOLE_HTML) &&
+    CONSOLE_HTML.includes('api("vision/live")') && CONSOLE_HTML.includes('function renderVisionLive(') &&
+    CONSOLE_HTML.includes('Estimated finish') && CONSOLE_HTML.includes('"pc-failing"'));
   check('Mistral keys shown once each, no per-minute "remaining %", limits only while under a day old',
     CONSOLE_HTML.includes('function renderMistralBackup(') && !CONSOLE_HTML.includes('remainingPct') &&
     /Date\.now\(\) - Date\.parse\(pl\.observedAt\) > 86400000/.test(CONSOLE_HTML));

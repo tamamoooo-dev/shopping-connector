@@ -15,9 +15,20 @@
 //
 // ONE READING a crop. Ten crops a call, eight calls at once (measured
 // 2026-11-19 on 74 + 425 live crops: prices never contradicted D4D, names on
-// 495/499, ~0.4 s a crop, ~$0.00037 a crop of plan usage). A run reads until
-// the queue is empty or RUN_MAX_MS, then ends; Task Scheduler starts it every
-// 5 minutes (install-vision-task.ps1), and a run still going is left alone.
+// 495/499, ~0.4 s a crop, ~$0.00037 a crop of plan usage).
+//
+// CONTINUOUS (2026-12-02, owner: "i want it to read the brochures
+// continuously and to add est finish time live on engine ops with bar"). A
+// run no longer ends when the queue is empty: it asks again every minute
+// until RUN_MAX_MS, so a new flyer is read within a minute or two. Crops are
+// downloaded ahead while calls run, so calls never wait on a download. Every
+// post carries the run's live counts and its speed over the last 10 minutes
+// (crops an hour); the engine shows them with the waiting count, a bar and the
+// finish time on the ops Vision card. Task Scheduler starts a run every minute
+// (install-vision-task.ps1) and a run still going is left alone, so the gap
+// between two runs is at most a minute. A run whose calls keep failing (not a
+// limit, not a sign-in) pauses the reader COOLDOWN_MS, and the engine has
+// Mistral read meanwhile.
 //
 // Numbered pictures, each picture once (2026-11-19, owner: "build it and
 // re-read the bad ones"). With only a text "Crop k" before each image, a call
@@ -37,14 +48,19 @@
 // engine sends the prompt). The better of the two readings is posted.
 // Measured: 2.5% of random crops, ~$0.02 more per 1,000.
 //
-// Accounts: the PC's own Claude login first, then the backup sign-in
-// (%USERPROFILE%\.claude-backup, login-backup.cmd), sharing logs/accounts.json
-// with the Mini marts reader so a limit one finds the other knows. With every
+// Accounts (login.mjs): the PC's own Claude login first, then the backup
+// sign-in, each through its one-year token when one is saved
+// (save-login-token.ps1), sharing logs/accounts.json with the Mini marts
+// reader so a limit or a dead sign-in one finds the other knows. A login that
+// fails to authenticate is set aside for 6 hours and the next one reads (it
+// used to be retried forever: 2026-11-22 → 12-02, nothing read). With every
 // account at its limit nothing is asked: the engine is told when the first
 // resets, and Mistral reads meanwhile when that is more than 2 h away.
 //
-//   node vision.mjs                    read until the queue is empty
+//   node vision.mjs                    read, and keep asking for new crops, for RUN_MAX_MS
 //   node vision.mjs --once             one queue's worth, then stop
+//   node vision.mjs --check-logins     one tiny call on each account: does it sign in?
+//                                      (an account that does is usable again at once)
 //   node vision.mjs --reread list.json re-read these offers ([{id, imageUrl, price?}])
 //                                      and REPLACE their saved reading; done
 //                                      ids go to list.done.txt beside the list,
@@ -52,15 +68,14 @@
 //        ... --reread list.json --second-all
 //                                      the owner's one-off pass over known
 //                                      difficult cards: no 5% cap on second reads
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import sharp from 'sharp';
 import { loadIngestSecret } from '../local-secrets.mjs';
 import { limitOf, limitedEntry, reportUntil, usableAccount } from '../src/readerLimits.js';
 import { chooseReading, secondReadReason, secondReadsAllowed } from '../src/offers/secondRead.js';
+import { accountEnv, loginOf, readerAccounts } from './login.mjs';
 
 const ENGINE = process.env.ENGINE_URL || 'https://brochure-engine.tamamoooo.workers.dev';
 const PER_CALL = 10;
@@ -73,7 +88,16 @@ const ONCE = process.argv.includes('--once');
 const REREAD = process.argv.includes('--reread') ? process.argv[process.argv.indexOf('--reread') + 1] : null;
 const POST_MAX = 50; // the engine saves at most 50 readings a post
 const BAND = 64; // px: the black "CROP k" band drawn above each crop
-const RUN_MAX_MS = 50 * 60 * 1000;
+const RUN_MAX_MS = Number(process.env.VISION_RUN_MAX_MS) || 50 * 60 * 1000; // env: tests only
+// The queue is empty: asked again this long after (CONTINUOUS).
+const IDLE_WAIT_MS = Number(process.env.VISION_IDLE_WAIT_MS) || 60 * 1000; // env: tests only
+// Fewer pictures than this waiting: the next ones are downloaded meanwhile.
+const PREFETCH_PICTURES = WORKERS * PER_CALL;
+// The run's speed is measured over this window (crops an hour).
+const SPEED_WINDOW_MS = 10 * 60 * 1000;
+// Calls failing for another reason than a limit or a sign-in: no new run before this.
+const COOLDOWN_MS = 10 * 60 * 1000;
+const CHECK_LOGINS = process.argv.includes('--check-logins');
 const CALL_TIMEOUT_MS = 4 * 60 * 1000;
 const LOG_DIR = process.env.VISION_LOG_DIR || fileURLToPath(new URL('./logs/', import.meta.url));
 const LOG_FILE = `${LOG_DIR}vision.log`;
@@ -84,11 +108,8 @@ const REREAD_DONE = REREAD ? `${REREAD.replace(/\.json$/i, '')}.done.txt` : null
 const SECOND_ALL = !!REREAD && process.argv.includes('--second-all');
 const LOG_MAX_BYTES = 1024 * 1024;
 const STATE_FILE = `${LOG_DIR}accounts.json`;
-const BACKUP_DIR = process.env.READER_BACKUP_DIR || join(homedir(), '.claude-backup');
-const ACCOUNTS = [
-  { name: 'main', configDir: null },
-  ...(existsSync(join(BACKUP_DIR, '.credentials.json')) ? [{ name: 'backup', configDir: BACKUP_DIR }] : []),
-];
+const COOLDOWN_FILE = `${LOG_DIR}vision-cooldown.txt`;
+const ACCOUNTS = readerAccounts();
 const NAMES = ACCOUNTS.map((a) => a.name);
 
 const secret = loadIngestSecret();
@@ -146,11 +167,34 @@ function markLimited(account, limit, said) {
   }
   log({ account: account.name, limit: limit.kind, until: limit.until, said: said.slice(0, 160) });
 }
+// Also the heartbeat while every account waits. The task starts a run every
+// minute, so the same limit is told at most every 5 minutes (the engine counts
+// the PC off after 10 minutes of silence).
 async function reportLimit() {
   const until = reportUntil(NAMES.map((name) => state[name]), Date.now());
   const accounts = Object.fromEntries(NAMES.map((name) => [name, { until: state[name]?.until, kind: state[name]?.kind }]));
+  const told = readState().visionReported;
+  if (told?.until === until && Date.now() - Date.parse(told.at) < 5 * 60 * 1000) return;
   const out = await engine('/vision/reader/limit', { method: 'POST', body: JSON.stringify({ until, accounts }) });
+  const fresh = readState();
+  fresh.visionReported = { until, at: new Date().toISOString() };
+  state = { ...state, ...fresh };
+  try {
+    writeFileSync(STATE_FILE, JSON.stringify(fresh, null, 2));
+  } catch {
+    /* told again next run */
+  }
   log({ limited: true, until, reads: out.reads, accounts });
+}
+// Each account in a word for the ops card: reading | limit | signin | unknown,
+// with how it signs in (a one-year token: renew by when). Never a token.
+function accountsNow() {
+  const at = Date.now();
+  return Object.fromEntries(ACCOUNTS.map((a) => {
+    const s = state[a.name];
+    const out = Date.parse(s?.until) > at ? { state: s.kind, until: s.until } : { state: 'ok' };
+    return [a.name, { ...out, ...loginOf(a) }];
+  }));
 }
 
 // --- one Haiku call ---------------------------------------------------------------
@@ -178,10 +222,7 @@ async function askOnce(content, account, model) {
         effort: 'low',
         thinking: { type: 'disabled' },
         abortController,
-        env: {
-          ...process.env, DISABLE_PROMPT_CACHING: '1', CLAUDE_CODE_DISABLE_THINKING: '1',
-          ...(account.configDir ? { CLAUDE_CONFIG_DIR: account.configDir } : {}),
-        },
+        env: accountEnv(account, { DISABLE_PROMPT_CACHING: '1', CLAUDE_CODE_DISABLE_THINKING: '1' }),
       },
     })) {
       if (m.type !== 'result') continue;
@@ -263,9 +304,61 @@ function rereadDone() {
 }
 
 // --- the run -------------------------------------------------------------------------
+// --check-logins: one tiny call on each account. One that answers is usable
+// again at once (its sign-in or limit note is cleared); prints no token.
+async function checkLogins() {
+  for (const account of ACCOUNTS) {
+    const t = Date.now();
+    let result;
+    try {
+      const raw = await askOnce('Reply with exactly {"ok":true}', account, 'claude-haiku-5-5');
+      result = /"ok"\s*:\s*true/.test(String(raw)) ? 'ok' : `odd reply: ${String(raw).slice(0, 80)}`;
+    } catch (err) {
+      result = `FAILED: ${String(err?.message || err).slice(0, 160)}`;
+    }
+    if (result === 'ok') {
+      const fresh = readState();
+      delete fresh[account.name];
+      state = fresh;
+      try {
+        writeFileSync(STATE_FILE, JSON.stringify(fresh, null, 2));
+      } catch {
+        /* the note ends by itself */
+      }
+    }
+    log({ check: account.name, ...loginOf(account), result, ms: Date.now() - t });
+  }
+}
+
+function coolingDown() {
+  try {
+    return Date.parse(readFileSync(COOLDOWN_FILE, 'utf8').trim()) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
+  if (CHECK_LOGINS) return checkLogins();
+  // The last run's calls kept failing: the next waits (the engine has Mistral read).
+  if (!REREAD && !ONCE && coolingDown()) return;
   const started = Date.now();
-  const run = { reader: REREAD ? 'haiku-reread' : 'haiku', crops: 0, pictures: 0, calls: 0, readings: 0, published: 0, saved: 0, missing: 0, kept: 0, second: 0, secondUsed: 0, secondCapped: 0, secondWhy: {}, cropErrors: 0, postErrors: 0, workers: WORKERS, errors: [] };
+  const run = { reader: REREAD ? 'haiku-reread' : 'haiku', startedAt: new Date(started).toISOString(), crops: 0, pictures: 0, calls: 0, readings: 0, published: 0, saved: 0, missing: 0, kept: 0, second: 0, secondUsed: 0, secondCapped: 0, secondWhy: {}, cropErrors: 0, postErrors: 0, idleAsks: 0, workers: WORKERS, errors: [] };
+  // Readings posted, for the speed over the last SPEED_WINDOW_MS: [{ at, n }].
+  const posted = [];
+  const perHour = () => {
+    const at = Date.now();
+    while (posted.length && at - posted[0].at > SPEED_WINDOW_MS) posted.shift();
+    const window = Math.max(60 * 1000, Math.min(SPEED_WINDOW_MS, at - started));
+    const n = posted.reduce((sum, p) => sum + p.n, 0);
+    return Math.round((n * 3600 * 1000) / window);
+  };
+  // The run as the ops card shows it while it reads.
+  const live = () => ({
+    startedAt: run.startedAt, crops: run.crops, readings: run.readings, published: run.published,
+    missing: run.missing, calls: run.calls, workers, perHour: perHour(), idle: Date.now() < idleUntil,
+    accounts: accountsNow(),
+  });
   // --reread: the offers to read again, minus those a previous start finished.
   let rereadList = null;
   if (REREAD) {
@@ -289,6 +382,9 @@ async function main() {
   let workers = WORKERS;
   let failStreak = 0;
   let failedCalls = 0;
+  let idleUntil = 0; // the queue was empty: not asked again before this
+  let queueErrors = 0;
+  const cropFails = new Map(); // id -> downloads failed this run
 
   // Asks the engine for more work: the offers not dispatched yet this run.
   async function refill() {
@@ -298,6 +394,7 @@ async function main() {
         // A re-read pass still asks the queue: for the prompts, and to stop
         // when the switch says Mistral. Its offers come from the list.
         const q = await engine(`/vision/reader/queue?crops=${REREAD ? 1 : QUEUE_ASK}`);
+        queueErrors = 0;
         if (q.mode !== 'haiku') {
           stopped = `switch: ${q.mode}`;
           return;
@@ -307,7 +404,15 @@ async function main() {
         const offered = REREAD ? rereadList.filter((o) => !seen.has(o.id)).slice(0, QUEUE_ASK) : (q.offers || []);
         const fresh = offered.filter((o) => o?.id && o.imageUrl && !seen.has(o.id));
         if (!fresh.length) {
-          drained = true;
+          if (ONCE || REREAD) {
+            drained = true;
+            return;
+          }
+          // CONTINUOUS: nothing new; asked again in a minute. A crop that
+          // would not download is tried again then (at most 3 times a run).
+          idleUntil = Date.now() + IDLE_WAIT_MS;
+          run.idleAsks += 1;
+          for (const o of offered) if (o?.id && (cropFails.get(o.id) || 0) > 0 && cropFails.get(o.id) < 3) seen.delete(o.id);
           return;
         }
         for (const o of fresh) seen.add(o.id);
@@ -330,13 +435,18 @@ async function main() {
               run.crops += offers.length;
             } catch (err) {
               run.cropErrors += offers.length;
+              for (const o of offers) cropFails.set(o.id, (cropFails.get(o.id) || 0) + 1);
               if (run.errors.length < 10) run.errors.push(`${offers[0].id}: ${String(err?.message || err).slice(0, 100)}`);
             }
           }
         }));
         if (ONCE) drained = true;
       } catch (err) {
-        stopped = `queue: ${String(err?.message || err).slice(0, 160)}`;
+        // The engine did not answer (a deploy, a busy moment): asked again in
+        // a minute; the third failure in a row ends the run.
+        queueErrors += 1;
+        if (queueErrors >= 3 || REREAD || ONCE) stopped = `queue: ${String(err?.message || err).slice(0, 160)}`;
+        else idleUntil = Date.now() + IDLE_WAIT_MS;
       } finally {
         fetching = null;
       }
@@ -345,11 +455,17 @@ async function main() {
   }
 
   async function post(readings) {
+    posted.push({ at: Date.now(), n: readings.length });
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
-        const out = await engine('/vision/reader/readings', { method: 'POST', body: JSON.stringify({ readings, ...(REREAD ? { reread: true } : {}) }) });
-        run.saved += out.run?.saved || 0;
-        run.published += out.run?.published || 0;
+        // Each post carries the run's live counts and speed (CONTINUOUS).
+        const body = { readings, ...(REREAD ? { reread: true } : { live: live() }) };
+        const out = await engine('/vision/reader/readings', { method: 'POST', body: JSON.stringify(body) });
+        // This post's own counts (`run` holds the live totals); an older
+        // engine sends only `run`, which then is this post's.
+        const mine = out.post || out.run || {};
+        run.saved += mine.saved || 0;
+        run.published += mine.published || 0;
         if (REREAD) {
           try {
             appendFileSync(REREAD_DONE, readings.map((r) => `${r.id}\n`).join(''));
@@ -393,7 +509,11 @@ async function main() {
         stopped = stopped || 'time';
         return;
       }
-      if (pictures() < PER_CALL && !drained) await refill();
+      // Fewer than a call's pictures: wait for the next download. Fewer than
+      // every worker's next call: download ahead while this call runs.
+      const canAsk = !drained && Date.now() >= idleUntil;
+      if (canAsk && pictures() < PER_CALL) await refill();
+      else if (canAsk && pictures() < PREFETCH_PICTURES) refill();
       const { urls, group } = takeGroup();
       if (!group.length) {
         if (drained || stopped) return;
@@ -504,8 +624,16 @@ async function main() {
     ms: Date.now() - started,
     stopped: stopped || (drained ? 'empty' : null),
     model,
+    accounts: accountsNow(),
     usage: { ...usage, costUSD: Math.round(usage.costUSD * 10000) / 10000 },
   });
+  if (stopped === 'failing') {
+    try {
+      writeFileSync(COOLDOWN_FILE, new Date(Date.now() + COOLDOWN_MS).toISOString());
+    } catch {
+      /* the next run tries again */
+    }
+  }
   if (run.calls || run.crops || run.errors.length) {
     log(run);
     await engine('/vision/reader/readings', { method: 'POST', body: JSON.stringify({ readings: [], final: true, run, ...(REREAD ? { reread: true } : {}) }) }).catch(() => {});

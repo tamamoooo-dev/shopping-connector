@@ -47,7 +47,13 @@ main{padding:14px;max-width:640px;margin:0 auto}
 .b-warn{background:rgba(245,158,11,.15);color:var(--warn)}
 .b-unk{background:rgba(100,116,139,.2);color:#9fb0c8}
 .bar{height:8px;border-radius:99px;background:var(--card2);overflow:hidden;margin-top:6px}
-.bar i{display:block;height:100%;border-radius:99px}
+.bar i{display:block;height:100%;border-radius:99px;transition:width .8s ease}
+.bar.big{height:14px;margin:6px 0 4px}
+.bar.moving i{background-image:linear-gradient(45deg,rgba(255,255,255,.2) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.2) 75%,transparent 75%);
+  background-size:18px 18px;animation:barmove 1s linear infinite}
+@keyframes barmove{to{background-position:18px 0}}
+.liveHead{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
+.liveHead b:last-child{font-size:18px}
 .mut{color:var(--mut);font-size:12px}
 button{font:inherit;border:none;border-radius:12px;padding:13px;cursor:pointer;
   font-weight:700;background:var(--card2);color:var(--text);width:100%}
@@ -179,7 +185,8 @@ h4.sec{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.
         <button data-mode="haiku">Haiku · PC</button>
         <button data-mode="mistral">Mistral</button>
       </div>
-      <div id="visionProg" style="margin-top:10px"><span class="spin"></span></div>
+      <div id="vrLive" style="margin-top:12px"><span class="spin"></span></div>
+      <div id="visionProg" style="margin-top:6px"></div>
       <div id="vrPanel"></div>
     </div>
 
@@ -348,7 +355,7 @@ document.querySelectorAll("nav button").forEach(function (b) {
       // Who reads is cheap and changes by the minute; the offer counts scan
       // the working corpus, so they refresh on entry and every 10 minutes.
       loadProgress(); loadVisionModel();
-      startPoll(loadVisionReader, 60000, loadProgress, 600000);
+      startPoll(loadVisionReader, 30000, loadProgress, 600000);
     }
     if (b.dataset.v === "more") { loadMore(); loadMoreOps(); }
   };
@@ -740,15 +747,8 @@ function fmtDur(h) {
 function loadProgress() { return api("progress").then(renderProgress).catch(function () {}); }
 function renderProgress(p) {
   if (!p || !p.offers) return;
+  /* The counts and the bar are in the live block (vision/live, every 30 s). */
   $("#visionProg").innerHTML =
-    '<div class="progGrid" style="grid-template-columns:repeat(4,1fr)">' +
-      kpiBox(p.offers.current, "current offers") +
-      kpiBox(p.enriched, "named") +
-      kpiBox(p.remaining, "waiting") +
-      kpiBox(p.coverage == null ? "n/a" : p.coverage + "%", "coverage") +
-    "</div>" +
-    '<div class="bar"><i style="width:' + (p.coverage || 0) + "%;background:" + scoreColor(p.coverage) + '"></i></div>' +
-    '<div style="height:8px"></div>' +
     (p.declined ? kvl("Read, no usable name", p.declined) : "") +
     kvl("Engine last checked", p.lastCron ? ago(p.lastCron.ts) : "never");
   $("#vmLimit").innerHTML = mistralLimitHtml(p.providerLimit);
@@ -784,7 +784,70 @@ function mistralLimitHtml(pl) {
 
 /* Who reads: the engine's own decision (offers/visionReader.js
    whoReadsVision), so the card never claims Haiku while Mistral reads. */
-function loadVisionReader() { return api("vision/reader").then(renderVisionReader).catch(function () {}); }
+function loadVisionReader() {
+  return api("vision/live").then(function (r) {
+    renderVisionReader(r);
+    renderVisionLive(r && r.live, r);
+  }).catch(function () {});
+}
+/* The live bar and finish time (2026-12-02, owner: "i want it to read the
+   brochures continuously and to add est finish time live on engine ops with
+   bar"). vision/live: how much of the current flyers' crops is read, and the
+   reader's own speed (the PC's crops over its last 10 minutes; Mistral's over
+   the last hour). Finish = now + waiting / speed, in this device's time. */
+function fmtN(n) { return n == null ? "—" : Number(n).toLocaleString("en-US"); }
+function clockAt(iso) {
+  var d = new Date(iso);
+  var day = d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ";
+  return day + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+function leftText(iso) {
+  var m = Math.max(1, Math.round((Date.parse(iso) - Date.now()) / 60000));
+  if (m < 60) return m + " min";
+  var h = Math.floor(m / 60);
+  if (h < 48) return h + " h " + (m % 60) + " min";
+  return Math.round(h / 24) + " days";
+}
+function stallWhy(r) {
+  if (!r) return "";
+  if (r.why === "pc-holding") return " — the Claude limit ends " + (r.until ? clockAt(r.until) : "soon") + ", then Haiku reads them";
+  if (r.why === "pc-on") return " — the PC reader is starting or between runs";
+  if (r.why === "pc-failing") return " — the PC's calls are failing; Mistral is taking over";
+  if (r.reader === "mistral") return " — Mistral has not read a batch in the last hour";
+  return "";
+}
+function renderVisionLive(L, r) {
+  if (!L) return;
+  var pct = L.pct == null ? 0 : L.pct;
+  var by = L.by === "haiku" ? "Haiku on the PC" : L.by === "mistral" ? "Mistral" : "";
+  var tail;
+  if (L.state === "done") {
+    tail = kvl("Finish", "Everything read · new flyers are read as they arrive");
+  } else if (L.state === "reading") {
+    tail = kvl("Speed", fmtN(L.perHour) + " crops / hour · " + by) +
+      kvl("Estimated finish", clockAt(L.finishAt) + " · in " + leftText(L.finishAt));
+  } else {
+    tail = '<div class="warnBox" style="margin:8px 0 0">' + esc(fmtN(L.waiting) + " crops waiting, nobody reading them right now" + stallWhy(r)) + "</div>";
+  }
+  $("#vrLive").innerHTML =
+    '<div class="liveHead"><b>Reading progress</b><b>' + esc(pct.toFixed(1)) + "%</b></div>" +
+    '<div class="bar big' + (L.state === "reading" ? " moving" : "") + '"><i style="width:' + pct + "%;background-color:" +
+      (L.state === "stalled" ? "var(--warn)" : "var(--ok)") + '"></i></div>' +
+    '<div class="kpis">' + kpiBox(fmtN(L.withCrop), "crops now") + kpiBox(fmtN(L.read), "read") +
+      kpiBox(fmtN(L.named), "named") + kpiBox(fmtN(L.waiting), "waiting") + "</div>" +
+    '<div style="height:6px"></div>' + tail +
+    kvl("Updated", clockAt(L.at) + " · every 30 s");
+}
+/* Each Claude account in a word (the PC's run sends them; never a token). */
+function accountsText(acc) {
+  if (!acc) return "";
+  return Object.keys(acc).map(function (name) {
+    var a = acc[name] || {};
+    var st = a.state === "ok" ? "ok" : a.state === "signin" ? "signed out" : a.state === "limit" ? "at limit until " + (a.until ? clockAt(a.until) : "?") : a.state || "?";
+    var login = a.login === "year-token" ? " (1-year sign-in, renew by " + a.renewBy + ")" : "";
+    return name + ": " + st + login;
+  }).join(" · ");
+}
 function renderVisionReader(r) {
   if (!r || !r.setting) return;
   var mode = r.setting.mode;
@@ -797,22 +860,26 @@ function renderVisionReader(r) {
   var why = {
     "chosen": "Mistral chosen here",
     "pc-off": "PC reader not asking for work — Mistral reads meanwhile",
+    "pc-failing": "PC reader's Claude calls keep failing — Mistral reads meanwhile",
     "pc-limited": "both Claude accounts at their limit for over 2 h — Mistral reads meanwhile",
     "pc-holding": "Claude limit ends within 2 h — new crops wait for Haiku",
     "pc-on": "PC reader is on"
   }[r.why] || r.why || "—";
   var pc = r.pc || {};
   var run = pc.last_run || null;
-  var runText = run
-    ? (run.published != null ? run.published + " named" : "") +
+  var runText = !run ? "none yet" : run.live
+    ? "reading · " + fmtN(run.published) + " named of " + fmtN(run.crops) + " crops so far" +
+      (run.startedAt ? " · started " + ago(run.startedAt) : "") + (pc.last_run_at ? " · last post " + ago(pc.last_run_at) : "")
+    : (run.published != null ? run.published + " named" : "") +
       (run.crops != null ? " of " + run.crops + " crops" : "") +
       (run.ms ? " · " + Math.round(run.ms / 1000) + " s" : "") +
-      (pc.last_run_at ? " · " + ago(pc.last_run_at) : "")
-    : "none yet";
+      (pc.last_run_at ? " · " + ago(pc.last_run_at) : "") +
+      (run.stopped === "failing" && run.errors && run.errors[0] ? " · failing: " + String(run.errors[0]).slice(0, 90) : "");
   $("#vrPanel").innerHTML =
     kvl("Reading now", (r.reader === "haiku" ? "Haiku 5.5 (PC)" : "Mistral 14B") + " · " + why) +
     kvl("PC last asked", pc.seen_at ? ago(pc.seen_at) : "never") +
-    kvl("Last PC run", runText) +
+    kvl(run && run.live ? "PC run" : "Last PC run", runText) +
+    (run && run.accounts ? kvl("Claude accounts", accountsText(run.accounts)) : "") +
     (pc.limited_until && Date.parse(pc.limited_until) > Date.now()
       ? kvl("Claude limit until", tsShort(pc.limited_until)) : "") +
     (r.setting.selectedAt ? kvl("Switch changed", ago(r.setting.selectedAt) + (r.setting.selectedBy ? " · " + r.setting.selectedBy : "")) : "");

@@ -25,7 +25,11 @@ export const SIGNIN_RETRY_MS = 6 * 60 * 60 * 1000;
 export const RESET_MARGIN_MS = 60 * 1000;
 
 const LIMIT = /hit your (?:[\w-]+ )*limit|(?:session|weekly|usage|5-hour|five-hour|plan) limit (?:was )?reached|limit will reset|limit\b[^.\n]{0,40}\bresets?\b/i;
-const SIGNIN = /not logged in|please run \/login|invalid api key|oauth token (?:has )?(?:expired|been revoked)|authentication_error|no credentials/i;
+// 2026-12-02: the main login's refresh token ran out on 2026-11-22 and every
+// call said "Failed to authenticate: OAuth session expired and could not be
+// refreshed". That wording was not listed, so the dead login was retried
+// forever and the backup never asked: ten days, nothing read.
+const SIGNIN = /not logged in|please run \/login|invalid api key|invalid bearer token|oauth (?:token|session) (?:has )?(?:expired|been revoked)|failed to authenticate|could not be refreshed|authentication_error|no credentials/i;
 const RESET = /\bresets?(?: at| on)?\s+(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([^)]+)\))?/i;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 

@@ -27,7 +27,8 @@
 // rules are src/readerLimits.js). The main account is the PC's own Claude
 // login. The backup is a second Claude Code sign-in kept in its own folder
 // (%USERPROFILE%\.claude-backup, or READER_BACKUP_DIR): run login-backup.cmd
-// once to sign it in. An account that answers "You've hit your … limit ·
+// once to sign it in. Either one signs in through its one-year token when one
+// is saved (login.mjs, save-login-token.ps1; 2026-12-02). An account that answers "You've hit your … limit ·
 // resets …" is not asked again before that time, and the other one reads
 // meanwhile. With every account at its limit the reader asks no model: it
 // tells the engine when the first one resets (POST /minimarts/reader/limit)
@@ -46,15 +47,14 @@
 // , and snacks"): then every live offer not sorted yet gets its group from
 // one Haiku look at its picture (shrunk to 512 px) and name, 15 offers a
 // call (rules in src/minimartCategory.js, POST /minimarts/reader/categories).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import sharp from 'sharp';
 import { loadIngestSecret } from '../local-secrets.mjs';
 import { limitOf, limitedEntry, reportUntil, usableAccount } from '../src/readerLimits.js';
 import { cropOffers } from './crop.mjs';
+import { accountEnv, readerAccounts } from './login.mjs';
 import { CATEGORY_PROMPT, categoryLabel, parseCategories } from '../src/minimartCategory.js';
 
 const ENGINE = process.env.ENGINE_URL || 'https://brochure-engine.tamamoooo.workers.dev';
@@ -72,12 +72,9 @@ const CALL_TIMEOUT_MS = 5 * 60 * 1000;
 const LOG_DIR = fileURLToPath(new URL('./logs/', import.meta.url));
 const LOG_MAX_BYTES = 1024 * 1024;
 const STATE_FILE = `${LOG_DIR}accounts.json`;
-const BACKUP_DIR = process.env.READER_BACKUP_DIR || join(homedir(), '.claude-backup');
-// The accounts, in the order they are used. The backup counts once it is signed in.
-const ACCOUNTS = [
-  { name: 'main', configDir: null },
-  ...(existsSync(join(BACKUP_DIR, '.credentials.json')) ? [{ name: 'backup', configDir: BACKUP_DIR }] : []),
-];
+// The accounts, in the order they are used (login.mjs). The backup counts once
+// it is signed in or has a token.
+const ACCOUNTS = readerAccounts();
 const NAMES = ACCOUNTS.map((a) => a.name);
 
 const secret = loadIngestSecret();
@@ -183,10 +180,7 @@ async function askOnce(content, account) {
         // Asked for; through the SDK ~300 thinking tokens a picture still come back.
         thinking: { type: 'disabled' },
         abortController,
-        env: {
-          ...process.env, DISABLE_PROMPT_CACHING: '1', CLAUDE_CODE_DISABLE_THINKING: '1',
-          ...(account.configDir ? { CLAUDE_CONFIG_DIR: account.configDir } : {}),
-        },
+        env: accountEnv(account, { DISABLE_PROMPT_CACHING: '1', CLAUDE_CODE_DISABLE_THINKING: '1' }),
       },
     })) {
       if (m.type !== 'result') continue;

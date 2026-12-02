@@ -35,6 +35,14 @@ assert.equal(limitOf('Usage limit reached. Your limit will reset at 3pm (Asia/Ri
   assert.deepEqual(limitOf("You've hit your session limit", now), { kind: 'unknown', until: iso(now.getTime() + UNKNOWN_RETRY_MS) });
   assert.deepEqual(limitOf('Invalid API key · Please run /login', now), { kind: 'signin', until: iso(now.getTime() + SIGNIN_RETRY_MS) });
   assert.equal(limitOf('Not logged in · Please run /login', now).kind, 'signin');
+  // The wording on 2026-12-02 (the main login's refresh token had run out):
+  // a sign-in problem, so the backup is asked instead of this one forever.
+  assert.equal(limitOf('haiku success: Failed to authenticate: OAuth session expired and could not be refreshed', now).kind, 'signin');
+  assert.equal(limitOf('Claude Code returned an error result: Failed to authenticate: OAuth session expired and could not be refreshed', now).kind, 'signin');
+  // A one-year token (claude setup-token) that the server refuses.
+  assert.equal(limitOf('API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"Invalid bearer token"}}', now).kind, 'signin');
+  // A plain failure is not a sign-in problem.
+  assert.equal(limitOf('haiku error_during_execution: overloaded', now), null);
 }
 // Anything else is not about the account.
 for (const text of ['fetch failed', 'haiku error_max_turns: ', 'The operation was aborted', 'API Error: 529 overloaded', '', null]) {

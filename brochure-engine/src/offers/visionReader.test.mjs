@@ -7,7 +7,7 @@ import {
   DEFAULT_VISION_READER, HAIKU_VISION_MODEL, VISION_READER_BATCH_TEMPLATE, VISION_READER_HOLD_MAX_MS, VISION_READER_SECOND_TEMPLATE,
   VISION_READER_ON_MS, createVisionReaderState, normalizeVisionReader, observationsFromReadings,
   oneReadingStatements, readVisionReaderSetting, setVisionReaderLimit, visionReaderGate,
-  visionReaderPrompt, whoReadsVision, writeVisionReaderSetting,
+  visionReaderPrompt, whoReadsVision, writeVisionReaderSetting, visionLive, VISION_LIVE_FRESH_MS,
 } from './visionReader.js';
 import { ENRICHMENT_VISION_PROMPT } from './enrichmentPrompt.js';
 import { drainEnrichment } from './enrich.js';
@@ -38,6 +38,37 @@ console.log('who reads Stage 1:');
   ok(holding.reader === 'haiku' && holding.why === 'pc-holding', 'Claude limit within 2 h: crops wait for Haiku');
   ok(whoReadsVision({ mode: 'haiku', pc: { seen_at: ago(60_000), limited_until: ago(60_000) }, now }).why === 'pc-on', 'a limit already past: Haiku reads');
   ok(normalizeVisionReader(' Mistral ') === 'mistral' && normalizeVisionReader('gpt') === null, 'only haiku | mistral');
+  // 2026-11-22 → 12-02: the PC asked every 5 minutes, every call failed (a dead
+  // login), and Mistral stood aside: nothing read for ten days.
+  const failing = whoReadsVision({ mode: 'haiku', pc: { seen_at: ago(60_000), last_run_at: ago(60_000), last_run: { stopped: 'failing', published: 0 } }, now });
+  ok(failing.reader === 'mistral' && failing.why === 'pc-failing', 'the PC asks but its last run failed: Mistral reads');
+  ok(whoReadsVision({ mode: 'haiku', pc: { seen_at: ago(60_000), last_run_at: ago(60_000), last_run: { live: true, published: 40 } }, now }).why === 'pc-on',
+    'a run of the PC reading again: Haiku reads');
+  ok(whoReadsVision({ mode: 'haiku', pc: { seen_at: ago(60_000), last_run_at: ago(VISION_READER_ON_MS + 1000), last_run: { stopped: 'failing' } }, now }).why === 'pc-on',
+    'an old failed run does not hold Haiku back once the PC asks again');
+}
+
+console.log('the live bar and finish time (owner, 2026-12-02):');
+{
+  const now = new Date('2026-12-02T07:00:00.000Z');
+  const ago = (ms) => new Date(now.getTime() - ms).toISOString();
+  const coverage = { withCrop: 11590, attempted: 1590, enriched: 1500, remaining: 10000 };
+  const pcReading = { seen_at: ago(20_000), last_run_at: ago(20_000), last_run: { live: true, perHour: 10000, published: 1500 } };
+  const reading = visionLive({ coverage, gate: { reader: 'haiku', pc: pcReading }, now });
+  ok(reading.state === 'reading' && reading.perHour === 10000 && reading.by === 'haiku', "Haiku reading: the PC's own speed");
+  ok(reading.finishAt === '2026-12-02T08:00:00.000Z', '10,000 waiting at 10,000 an hour: finishes in an hour');
+  ok(reading.pct === 13.7 && reading.read === 1590 && reading.waiting === 10000 && reading.named === 1500,
+    'the bar: read of the current crops, rounded down');
+  const quiet = visionLive({ coverage, gate: { reader: 'haiku', pc: { ...pcReading, last_run_at: ago(VISION_LIVE_FRESH_MS + 1000) } }, now });
+  ok(quiet.state === 'stalled' && quiet.finishAt === null, 'no PC post for 3 minutes: not reading, no finish time');
+  const ended = visionLive({ coverage, gate: { reader: 'haiku', pc: { ...pcReading, last_run: { stopped: 'time', published: 9 } } }, now });
+  ok(ended.state === 'stalled', "a finished run's totals are not a speed");
+  const mistral = visionLive({ coverage, gate: { reader: 'mistral' }, mistralPerHour: 500, now });
+  ok(mistral.by === 'mistral' && Date.parse(mistral.finishAt) - now.getTime() === 20 * 3600_000,
+    "Mistral reading: Mistral's rate (10,000 at 500 an hour = 20 h)");
+  const done = visionLive({ coverage: { withCrop: 11590, attempted: 11590, enriched: 11000, remaining: 0 }, gate: { reader: 'haiku', pc: pcReading }, now });
+  ok(done.state === 'done' && done.pct === 100 && done.finishAt === null, 'nothing waiting: done, 100%');
+  ok(visionLive({ coverage: null, gate: null, now }).pct === null, 'no counts: no bar, no crash');
 }
 
 console.log('the ops switch:');
@@ -175,6 +206,19 @@ console.log('saving, one reading (real SQL):');
   });
   const last = (await state.get()).last_run;
   ok(last.published === 3 && last.readings === 3 && last.failed === 0, 'the final post keeps the PC\'s run totals (not this post\'s zeros)');
+  // CONTINUOUS (2026-12-02): every post carries the run so far and its speed.
+  const liveReading = { id: ids['103'], reading: { name_en: 'Cutey Cat Food', brand: 'Cutey', package_size: '1.5kg', current_price: 28.99 } };
+  const livePost = await (await call('/vision/reader/readings', {
+    method: 'POST',
+    body: JSON.stringify({
+      readings: [liveReading],
+      live: { startedAt: t0.toISOString(), crops: 40, readings: 21, published: 20, perHour: 9600, accounts: { main: { state: 'signin', login: 'sign-in' }, backup: { state: 'ok', login: 'sign-in' } } },
+    }),
+  })).json();
+  const liveRun = (await state.get()).last_run;
+  ok(liveRun.live === true && liveRun.perHour === 9600 && liveRun.readings === 21 && liveRun.published === 20 + livePost.post.published && livePost.run.perHour === 9600,
+    'a live post: the run so far plus this post, and the speed, for the ops card');
+  ok(liveRun.accounts?.main?.state === 'signin', "and each Claude account's state");
   const audit = audits.find((a) => a.action === 'reader:vision');
   ok(audit?.offers === 3 && audit.ok === true && audit.elapsed_ms === 4000, 'one audit row for the run, with its totals');
 

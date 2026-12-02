@@ -562,7 +562,14 @@ export async function handleRequest(request, ctx) {
         failed: report?.failed ?? 0,
       };
       const pcRun = body.run && typeof body.run === 'object' && !Array.isArray(body.run) ? body.run : null;
-      const run = pcRun ? { ...pcRun, failed: (Number(pcRun.failed) || 0) + post.failed } : post;
+      // Every other post carries the run so far (2026-12-02, the ops card's
+      // live bar and finish time): its counts before this post, and its speed.
+      const pcLive = !pcRun && body.live && typeof body.live === 'object' && !Array.isArray(body.live) ? body.live : null;
+      const run = pcRun
+        ? { ...pcRun, failed: (Number(pcRun.failed) || 0) + post.failed }
+        : pcLive
+          ? { ...pcLive, live: true, published: (Number(pcLive.published) || 0) + post.published, failed: post.failed }
+          : post;
       // A re-read pass is not a Stage-1 run: the ops card keeps the last real one.
       if (!reread && (body.final === true || ids.length)) await state.noteRun(started.toISOString(), run).catch(() => {});
       // One audit row per PC run (its final post), and one for any save failure.
@@ -579,7 +586,8 @@ export async function handleRequest(request, ctx) {
           detail: { run },
         }).catch(() => {});
       }
-      return json({ run, errors: (report?.errors || []).slice(0, 5) });
+      // `post`: this post's own counts (the PC adds them up; `run` may hold its totals).
+      return json({ run, post, errors: (report?.errors || []).slice(0, 5) });
     }
 
     // Every Claude account is at its limit until { until }; a time already

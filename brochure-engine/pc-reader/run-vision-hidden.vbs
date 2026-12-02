@@ -1,4 +1,4 @@
-' Runs the Vision PC reader with no window (Task Scheduler, every 5 min;
+' Runs the Vision PC reader with no window (Task Scheduler, every minute;
 ' install-vision-task.ps1). Waits for it to finish, so runs never overlap.
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")

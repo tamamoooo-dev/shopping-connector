@@ -159,17 +159,77 @@ export async function setVisionReaderLimit(state, { until, note = null, now = ne
 // --- who reads now ----------------------------------------------------------------
 
 // -> { reader: 'haiku' | 'mistral', why, until? }. Pure.
+//
+// pc-failing (2026-12-02): the PC asks for work but its last run ended
+// because its calls kept failing. From 2026-11-22 to 12-02 the PC's main
+// Claude login was dead, the reader did not see it as signed out, and every
+// run failed; the PC still asked every 5 minutes, so Mistral stood aside and
+// nothing was read for ten days. A failed run now hands Stage 1 to Mistral
+// until a run of the PC's reads again.
 export function whoReadsVision({ mode, pc = null, now = new Date() }) {
   const at = now.getTime();
   if (normalizeVisionReader(mode) === 'mistral') return { reader: 'mistral', why: 'chosen' };
   const seen = Date.parse(pc?.seen_at ?? '');
   if (!Number.isFinite(seen) || at - seen > VISION_READER_ON_MS) return { reader: 'mistral', why: 'pc-off' };
+  const ranAt = Date.parse(pc?.last_run_at ?? '');
+  if (pc?.last_run?.stopped === 'failing' && Number.isFinite(ranAt) && at - ranAt <= VISION_READER_ON_MS) {
+    return { reader: 'mistral', why: 'pc-failing' };
+  }
   const until = Date.parse(pc?.limited_until ?? '');
   if (Number.isFinite(until) && until - at > VISION_READER_HOLD_MAX_MS) {
     return { reader: 'mistral', why: 'pc-limited', until: pc.limited_until };
   }
   if (Number.isFinite(until) && until > at) return { reader: 'haiku', why: 'pc-holding', until: pc.limited_until };
   return { reader: 'haiku', why: 'pc-on' };
+}
+
+// --- the live line on the ops Vision card ------------------------------------------
+//
+// Owner, 2026-12-02: "i want it to read the brochures continuously and to add
+// est finish time live on engine ops with bar". The bar is how much of the
+// current flyers' crops have been read (enrichStore.coverage: read =
+// attempted, waiting = not read yet, the PC's queue). The speed is the
+// reader's own: the PC sends, with every post, how many crops it posted over
+// its last 10 minutes (crops an hour); while Mistral reads, the Mistral
+// drains' rate over the last hour. Finish = now + waiting / speed.
+// A PC post older than this is no longer "reading now".
+export const VISION_LIVE_FRESH_MS = 3 * 60 * 1000;
+
+// -> { withCrop, read, named, waiting, pct, perHour, by, state, finishAt, at }.
+// state: 'done' (nothing waiting) | 'reading' (a speed: finishAt set) |
+// 'stalled' (crops waiting, nobody reading them now). Pure.
+export function visionLive({ coverage = null, gate = null, mistralPerHour = null, now = new Date() } = {}) {
+  const at = now.getTime();
+  const withCrop = Math.max(0, Number(coverage?.withCrop) || 0);
+  const read = Math.max(0, Number(coverage?.attempted) || 0);
+  const waiting = Math.max(0, Number(coverage?.remaining) || 0);
+  let perHour = null;
+  let by = null;
+  if (gate?.reader === 'haiku') {
+    const run = gate.pc?.last_run;
+    const postedAt = Date.parse(gate.pc?.last_run_at ?? '');
+    if (run?.live === true && Number.isFinite(postedAt) && at - postedAt <= VISION_LIVE_FRESH_MS && Number(run.perHour) > 0) {
+      perHour = Math.round(Number(run.perHour));
+      by = 'haiku';
+    }
+  } else if (gate?.reader === 'mistral' && Number(mistralPerHour) > 0) {
+    perHour = Math.round(Number(mistralPerHour));
+    by = 'mistral';
+  }
+  const state = waiting === 0 ? 'done' : perHour ? 'reading' : 'stalled';
+  return {
+    withCrop,
+    read,
+    named: Math.max(0, Number(coverage?.enriched) || 0),
+    waiting,
+    // Rounded down, so the bar shows 100% only when nothing waits.
+    pct: withCrop > 0 ? Math.floor((read / withCrop) * 1000) / 10 : null,
+    perHour,
+    by,
+    state,
+    finishAt: state === 'reading' ? new Date(at + Math.ceil((waiting / perHour) * 3600 * 1000)).toISOString() : null,
+    at: now.toISOString(),
+  };
 }
 
 // The switch + the PC's state + the decision. A read failure falls back to
