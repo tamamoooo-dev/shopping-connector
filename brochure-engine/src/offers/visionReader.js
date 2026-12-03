@@ -38,6 +38,7 @@
 import { ENRICHMENT_VISION_PROMPT } from './enrichmentPrompt.js';
 import { visionObservationFromReply } from './enrich.js';
 import { STAGE_TWO_MAX_ATTEMPTS } from '../storage/visionVerificationStore.js';
+import { normalizeClaudeAccount, readClaudeAccount } from '../readerAccount.js';
 
 const enc = new TextEncoder();
 
@@ -166,9 +167,13 @@ export async function setVisionReaderLimit(state, { until, note = null, now = ne
 // run failed; the PC still asked every 5 minutes, so Mistral stood aside and
 // nothing was read for ten days. A failed run now hands Stage 1 to Mistral
 // until a run of the PC's reads again.
-export function whoReadsVision({ mode, pc = null, now = new Date() }) {
+//
+// claude-off (2026-12-03): the ops account switch (readerAccount.js) is in
+// its middle place: no Claude account reads, so Mistral reads at once.
+export function whoReadsVision({ mode, account = null, pc = null, now = new Date() }) {
   const at = now.getTime();
   if (normalizeVisionReader(mode) === 'mistral') return { reader: 'mistral', why: 'chosen' };
+  if (normalizeClaudeAccount(account) === 'off') return { reader: 'mistral', why: 'claude-off' };
   const seen = Date.parse(pc?.seen_at ?? '');
   if (!Number.isFinite(seen) || at - seen > VISION_READER_ON_MS) return { reader: 'mistral', why: 'pc-off' };
   const ranAt = Date.parse(pc?.last_run_at ?? '');
@@ -232,12 +237,13 @@ export function visionLive({ coverage = null, gate = null, mistralPerHour = null
   };
 }
 
-// The switch + the PC's state + the decision. A read failure falls back to
+// The switches + the PC's state + the decision. A read failure falls back to
 // Mistral (the PC's state unreadable = treated as off), never to silence.
+// `claude`: the account switch (readerAccount.js), { account, selectedAt, ... }.
 export async function visionReaderGate({ objectStore = null, db = null, now = new Date() } = {}) {
-  const setting = await readVisionReaderSetting(objectStore);
+  const [setting, claude] = await Promise.all([readVisionReaderSetting(objectStore), readClaudeAccount(objectStore)]);
   const pc = db ? await createVisionReaderState(db).get().catch(() => null) : null;
-  return { setting, pc, ...whoReadsVision({ mode: setting.mode, pc, now }) };
+  return { setting, claude, pc, ...whoReadsVision({ mode: setting.mode, account: claude.account, pc, now }) };
 }
 
 // --- what the PC sends and gets ---------------------------------------------------

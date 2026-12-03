@@ -28,6 +28,7 @@ import {
   setVisionReaderLimit, VISION_READER_BATCH_TEMPLATE, VISION_READER_MAX_QUEUE, VISION_READER_SECOND_TEMPLATE,
   VISION_READER_MAX_READINGS, visionReaderGate, visionReaderPrompt,
 } from './offers/visionReader.js';
+import { readClaudeAccount } from './readerAccount.js';
 import { createKeyChain } from './offers/mistralKeys.js';
 import { currentKeyUsage, noteKeyUsage, readKeyHealth } from './offers/mistralKeyHealth.js';
 import { drainRecovery } from './recovery/runner.js';
@@ -473,6 +474,15 @@ export async function handleRequest(request, ctx) {
     });
   }
 
+  // Which Claude account both PC readers use (readerAccount.js: the ops
+  // switch 50 · Off · 60). Each reader asks at the start of its run.
+  if (path === '/reader/account' && request.method === 'GET') {
+    if (!ctx.ingestSecret || request.headers.get('X-Ingest-Secret') !== ctx.ingestSecret) {
+      return json({ error: 'Forbidden' }, 403);
+    }
+    return json(await readClaudeAccount(ctx.objectStore));
+  }
+
   // The Vision PC reader (offers/visionReader.js, pc-reader/vision.mjs):
   // Claude Haiku 5.5 reads Stage-1 flyer crops on the owner's PC, ONE reading
   // a crop, and posts each reading back; the engine saves it through the
@@ -484,19 +494,22 @@ export async function handleRequest(request, ctx) {
     if (!ctx.db || !ctx.enrichStore) return json({ error: 'Vision reader unavailable.' }, 503);
     const state = createVisionReaderState(ctx.db);
 
-    // Asking is the heartbeat. With the switch on Mistral the PC gets no work.
+    // Asking is the heartbeat. With the switch on Mistral, or the Claude
+    // account switch off, the PC gets no work. `account`: the account switch.
     if (path === '/vision/reader/queue' && request.method === 'GET') {
       const now = new Date();
       await state.note(now.toISOString());
       const gate = await visionReaderGate({ objectStore: ctx.objectStore, db: ctx.db, now });
-      if (gate.setting.mode !== 'haiku') {
-        return json({ mode: gate.setting.mode, reader: gate.reader, why: gate.why, offers: [] });
+      const account = gate.claude.account;
+      if (gate.setting.mode !== 'haiku' || account === 'off') {
+        return json({ mode: gate.setting.mode, account, reader: gate.reader, why: gate.why, offers: [] });
       }
       const asked = Number(url.searchParams.get('crops'));
       const limit = Number.isFinite(asked) && asked >= 1 ? Math.min(VISION_READER_MAX_QUEUE, Math.floor(asked)) : 100;
       const rows = await ctx.enrichStore.listDebris({ currentOn: todayISO(), limit });
       return json({
         mode: 'haiku',
+        account,
         reader: gate.reader,
         why: gate.why,
         model: HAIKU_VISION_MODEL,
@@ -630,10 +643,15 @@ export async function handleRequest(request, ctx) {
     const store = ctx.minimartStore;
 
     if (path === '/minimarts/reader/queue' && request.method === 'GET') {
+      // The Claude account switch off: nothing claimed and no heartbeat, so
+      // the tick hands the snaps to Mistral (readerAccount.js).
+      const { account } = await readClaudeAccount(ctx.objectStore);
+      if (account === 'off') return json({ account, prompt: BATCH_READ_PROMPT, snaps: [] });
       const asked = Number(url.searchParams.get('pictures'));
       const maxPictures = Number.isFinite(asked) && asked >= 1 ? Math.min(READER_MAX_PICTURES, Math.floor(asked)) : READER_MAX_PICTURES;
       const snaps = await claimForReader({ store, maxPictures });
       return json({
+        account,
         prompt: BATCH_READ_PROMPT,
         snaps: snaps.map((snap) => ({
           ...snap,

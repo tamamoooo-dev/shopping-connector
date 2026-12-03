@@ -48,14 +48,14 @@
 // engine sends the prompt). The better of the two readings is posted.
 // Measured: 2.5% of random crops, ~$0.02 more per 1,000.
 //
-// Accounts (login.mjs): the PC's own Claude login first, then the backup
-// sign-in, each through its one-year token when one is saved
+// Accounts (login.mjs): ONE, the one the ops switch picked (Claude 60, Claude
+// 50 or off; 2026-12-03), through its one-year token when one is saved
 // (save-login-token.ps1), sharing logs/accounts.json with the Mini marts
 // reader so a limit or a dead sign-in one finds the other knows. A login that
-// fails to authenticate is set aside for 6 hours and the next one reads (it
-// used to be retried forever: 2026-11-22 → 12-02, nothing read). With every
-// account at its limit nothing is asked: the engine is told when the first
-// resets, and Mistral reads meanwhile when that is more than 2 h away.
+// fails to authenticate is set aside for 6 hours (it used to be retried
+// forever: 2026-11-22 → 12-02, nothing read). With the account at its limit
+// nothing is asked: the engine is told when it resets, and Mistral reads
+// meanwhile when that is more than 2 h away. Switched off: no run at all.
 //
 //   node vision.mjs                    read, and keep asking for new crops, for RUN_MAX_MS
 //   node vision.mjs --once             one queue's worth, then stop
@@ -75,7 +75,7 @@ import sharp from 'sharp';
 import { loadIngestSecret } from '../local-secrets.mjs';
 import { limitOf, limitedEntry, reportUntil, usableAccount } from '../src/readerLimits.js';
 import { chooseReading, secondReadReason, secondReadsAllowed } from '../src/offers/secondRead.js';
-import { accountEnv, loginOf, offAccounts, readerAccounts } from './login.mjs';
+import { accountChoice, accountEnv, allAccounts, loginOf, readerAccounts, saveChoice } from './login.mjs';
 
 const ENGINE = process.env.ENGINE_URL || 'https://brochure-engine.tamamoooo.workers.dev';
 const PER_CALL = 10;
@@ -109,8 +109,16 @@ const SECOND_ALL = !!REREAD && process.argv.includes('--second-all');
 const LOG_MAX_BYTES = 1024 * 1024;
 const STATE_FILE = `${LOG_DIR}accounts.json`;
 const COOLDOWN_FILE = `${LOG_DIR}vision-cooldown.txt`;
-const ACCOUNTS = readerAccounts();
-const NAMES = ACCOUNTS.map((a) => a.name);
+// The account the ops switch picked (login.mjs): set at the start of a run,
+// and again when a queue answer says the switch moved.
+let CHOICE = 'main';
+let ACCOUNTS = readerAccounts(CHOICE);
+let NAMES = ACCOUNTS.map((a) => a.name);
+function useAccounts(choice) {
+  CHOICE = choice;
+  ACCOUNTS = readerAccounts(choice);
+  NAMES = ACCOUNTS.map((a) => a.name);
+}
 
 const secret = loadIngestSecret();
 if (!secret) throw new Error('no ingest secret (.ingest.secret)');
@@ -187,7 +195,7 @@ async function reportLimit() {
   log({ limited: true, until, reads: out.reads, accounts });
 }
 // Reading again before a limit told to the engine has ended (2026-12-02: a
-// new sign-in for majed.60 while the engine still had "out until 12:37"): the
+// new sign-in for Claude 60 while the engine still had "out until 12:37"): the
 // engine is told at once, or it keeps Mistral reading and the ops card shows
 // Mistral's speed until that time. A time already past = Haiku reads again.
 async function clearReportedLimit() {
@@ -211,14 +219,11 @@ async function clearReportedLimit() {
 // with how it signs in (a one-year token: renew by when). Never a token.
 function accountsNow() {
   const at = Date.now();
-  return Object.fromEntries([
-    ...ACCOUNTS.map((a) => {
-      const s = state[a.name];
-      const out = Date.parse(s?.until) > at ? { state: s.kind, until: s.until } : { state: 'ok' };
-      return [a.name, { ...out, ...loginOf(a) }];
-    }),
-    ...offAccounts().map((name) => [name, { state: 'off' }]),
-  ]);
+  return Object.fromEntries(ACCOUNTS.map((a) => {
+    const s = state[a.name];
+    const out = Date.parse(s?.until) > at ? { state: s.kind, until: s.until } : { state: 'ok' };
+    return [a.name, { ...out, ...loginOf(a) }];
+  }));
 }
 
 // --- one Haiku call ---------------------------------------------------------------
@@ -328,11 +333,13 @@ function rereadDone() {
 }
 
 // --- the run -------------------------------------------------------------------------
-// --check-logins: one tiny call on each account. One that answers is usable
-// again at once (its sign-in or limit note is cleared); prints no token.
+// --check-logins: one tiny call on each account signed in on this PC (with
+// --account main|backup: that one only), whatever the ops switch says. One
+// that answers is usable again at once (its sign-in or limit note is
+// cleared); prints no token.
 async function checkLogins() {
-  if (offAccounts().length) log({ check: 'off', accounts: offAccounts() });
-  for (const account of ACCOUNTS) {
+  const only = process.argv.includes('--account') ? process.argv[process.argv.indexOf('--account') + 1] : null;
+  for (const account of allAccounts().filter((a) => !only || a.name === only)) {
     const t = Date.now();
     let result;
     let email = null;
@@ -382,6 +389,27 @@ async function main() {
   if (CHECK_LOGINS) return checkLogins();
   // The last run's calls kept failing: the next waits (the engine has Mistral read).
   if (!REREAD && !ONCE && coolingDown()) return;
+  // The ops account switch: Claude 60, Claude 50 or off (login.mjs).
+  const choice = await accountChoice(engine, LOG_DIR);
+  useAccounts(choice.account);
+  if (choice.changed) log({ claudeAccount: choice.account });
+  if (choice.account === 'off') return; // the engine has Mistral read
+  if (!ACCOUNTS.length) {
+    // The account picked is not signed in on this PC: told once (the run is
+    // failing, so Mistral reads), then asked again in 10 minutes.
+    const said = `the account switched on (${choice.account === 'backup' ? 'Claude 50' : 'Claude 60'}) is not signed in on the PC`;
+    log({ claudeAccount: choice.account, error: said });
+    try {
+      writeFileSync(COOLDOWN_FILE, new Date(Date.now() + COOLDOWN_MS).toISOString());
+    } catch {
+      /* told again next run */
+    }
+    await engine('/vision/reader/readings', {
+      method: 'POST',
+      body: JSON.stringify({ readings: [], final: true, run: { reader: 'haiku', stopped: 'failing', errors: [said], account: choice.account } }),
+    }).catch(() => {});
+    return;
+  }
   const started = Date.now();
   const run = { reader: REREAD ? 'haiku-reread' : 'haiku', startedAt: new Date(started).toISOString(), crops: 0, pictures: 0, calls: 0, readings: 0, published: 0, saved: 0, missing: 0, kept: 0, second: 0, secondUsed: 0, secondCapped: 0, secondWhy: {}, cropErrors: 0, postErrors: 0, idleAsks: 0, workers: WORKERS, errors: [] };
   // Readings posted, for the speed over the last SPEED_WINDOW_MS: [{ at, n }].
@@ -436,6 +464,21 @@ async function main() {
         // when the switch says Mistral. Its offers come from the list.
         const q = await engine(`/vision/reader/queue?crops=${REREAD ? 1 : QUEUE_ASK}`);
         queueErrors = 0;
+        // The ops account switch moved during the run.
+        if (q.account === 'off') {
+          saveChoice(LOG_DIR, 'off');
+          stopped = 'switch: Claude off';
+          return;
+        }
+        if (q.account && q.account !== CHOICE) {
+          useAccounts(q.account);
+          saveChoice(LOG_DIR, q.account);
+          log({ claudeAccount: q.account, midRun: true });
+          if (!ACCOUNTS.length) {
+            stopped = `switch: ${q.account} not signed in`;
+            return;
+          }
+        }
         if (q.mode !== 'haiku') {
           stopped = `switch: ${q.mode}`;
           return;

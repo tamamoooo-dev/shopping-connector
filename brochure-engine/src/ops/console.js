@@ -89,6 +89,7 @@ import {
   visionReaderGate,
   writeVisionReaderSetting,
 } from '../offers/visionReader.js';
+import { normalizeClaudeAccount, writeClaudeAccount } from '../readerAccount.js';
 import { CONSOLE_HTML } from './ui.js';
 import { enqueueBackground } from '../backgroundContinuation.js';
 
@@ -635,6 +636,18 @@ async function runVisionReaderSelect(ctx, body) {
   await auditOp(ctx, { action: 'ops:vision-reader', ok: true, elapsed_ms: 0, detail: { mode } });
   const gate = await visionReaderGate({ objectStore: ctx.objectStore, db: ctx.db || null });
   return { action: 'ops:vision-reader', ok: true, ...gate, setting };
+}
+
+// Which Claude account the PC readers use (readerAccount.js; owner
+// 2026-12-03: "right activate 60 .. left activate 50 .. the middle is the
+// off button"). Reaches a running reader within about a minute.
+async function runClaudeAccountSelect(ctx, body) {
+  const account = normalizeClaudeAccount(body?.account);
+  if (!account) throw new OpsError(`Unknown Claude account '${body?.account}'.`);
+  await writeClaudeAccount(ctx.objectStore, account, { by: 'ops' });
+  await auditOp(ctx, { action: 'ops:claude-account', ok: true, elapsed_ms: 0, detail: { account } });
+  const gate = await visionReaderGate({ objectStore: ctx.objectStore, db: ctx.db || null });
+  return { action: 'ops:claude-account', ok: true, ...gate };
 }
 
 // Background Manual Vision — stop. Flips the job to 'stopped'; the running chain
@@ -1783,6 +1796,10 @@ async function apiRoute(request, ctx, url, sub) {
       case 'vision/reader': {
         requireConfirm(body, true);
         return opsJson(await runVisionReaderSelect(ctx, body));
+      }
+      case 'claude/account': {
+        requireConfirm(body, true);
+        return opsJson(await runClaudeAccountSelect(ctx, body));
       }
       case 'registry/merge': {
         // Freeze or re-arm the AUTOMATED registry merge. Merge is the one

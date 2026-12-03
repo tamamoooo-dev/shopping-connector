@@ -6,8 +6,9 @@
 # CLAUDE_CODE_OAUTH_TOKEN (login.mjs).
 #
 # Run from this folder, once per account:
-#   powershell -ExecutionPolicy Bypass -File save-login-token.ps1 -Account main     (majed.60)
-#   powershell -ExecutionPolicy Bypass -File save-login-token.ps1 -Account backup   (majed_50)
+#   powershell -ExecutionPolicy Bypass -File save-login-token.ps1 -Account main     (Claude 60)
+#   powershell -ExecutionPolicy Bypass -File save-login-token.ps1 -Account backup   (Claude 50)
+# Which one the readers use is the account switch on the ops Vision card.
 #
 # The token is kept in %USERPROFILE%\.claude-reader\<account>.token, readable
 # by this Windows user only, never in the project folder. Run it again before
@@ -17,13 +18,13 @@ param(
   [Parameter(Mandatory = $true)][ValidateSet('main', 'backup')][string]$Account
 )
 $ErrorActionPreference = 'Stop'
-$who = @{ main = 'majed.60'; backup = 'majed_50' }[$Account]
+$who = @{ main = 'Claude 60'; backup = 'Claude 50' }[$Account]
 $dir = Join-Path $env:USERPROFILE '.claude-reader'
 $file = Join-Path $dir "$Account.token"
 
 Write-Host ''
 Write-Host "Saving a one-year sign-in for the '$Account' account ($who)." -ForegroundColor Cyan
-Write-Host "1. A browser page opens. Make sure claude.ai there is signed in as $who, then approve."
+Write-Host "1. A browser page opens. Make sure claude.ai there is signed in to the $who account, then approve."
 Write-Host '2. This window then prints a long token (it starts with sk-ant-). Copy it (select it, or press c).'
 Write-Host '3. Come back here and just press Enter: the token is taken from the clipboard,'
 Write-Host '   then the clipboard is cleared. Never paste the token anywhere else.'
@@ -54,6 +55,6 @@ Set-Content -Path $file -Value $token -NoNewline -Encoding ascii
 # This Windows user only.
 & icacls $file /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
 $token = $null
-Write-Host "Saved for '$Account'. Checking that every account signs in..." -ForegroundColor Green
+Write-Host "Saved for '$Account'. Checking that it signs in..." -ForegroundColor Green
 Set-Location (Split-Path -Parent $MyInvocation.MyCommand.Path)
-& node vision.mjs --check-logins
+& node vision.mjs --check-logins --account $Account

@@ -10,6 +10,7 @@ import {
   visionReaderPrompt, whoReadsVision, writeVisionReaderSetting, visionLive, VISION_LIVE_FRESH_MS,
 } from './visionReader.js';
 import { ENRICHMENT_VISION_PROMPT } from './enrichmentPrompt.js';
+import { writeClaudeAccount } from '../readerAccount.js';
 import { drainEnrichment } from './enrich.js';
 import { handleRequest } from '../engine.js';
 import { buildOffer, offerToRow } from './contract.js';
@@ -38,6 +39,11 @@ console.log('who reads Stage 1:');
   ok(holding.reader === 'haiku' && holding.why === 'pc-holding', 'Claude limit within 2 h: crops wait for Haiku');
   ok(whoReadsVision({ mode: 'haiku', pc: { seen_at: ago(60_000), limited_until: ago(60_000) }, now }).why === 'pc-on', 'a limit already past: Haiku reads');
   ok(normalizeVisionReader(' Mistral ') === 'mistral' && normalizeVisionReader('gpt') === null, 'only haiku | mistral');
+  // The account switch (2026-12-03): its middle place hands Stage 1 to Mistral at once.
+  const off = whoReadsVision({ mode: 'haiku', account: 'off', pc: { seen_at: ago(60_000) }, now });
+  ok(off.reader === 'mistral' && off.why === 'claude-off', 'Claude switched off: Mistral reads, even with the PC asking');
+  ok(whoReadsVision({ mode: 'mistral', account: 'off', pc: null, now }).why === 'chosen', 'Mistral chosen and Claude off: still "chosen"');
+  ok(whoReadsVision({ mode: 'haiku', account: 'backup', pc: { seen_at: ago(60_000) }, now }).why === 'pc-on', 'Claude 50 picked: Haiku reads');
   // 2026-11-22 → 12-02: the PC asked every 5 minutes, every call failed (a dead
   // login), and Mistral stood aside: nothing read for ten days.
   const failing = whoReadsVision({ mode: 'haiku', pc: { seen_at: ago(60_000), last_run_at: ago(60_000), last_run: { stopped: 'failing', published: 0 } }, now });
@@ -239,6 +245,29 @@ console.log('saving, one reading (real SQL):');
   });
   ok(JSON.stringify((await state.get()).last_run) === cardBefore, 'a re-read pass leaves the last Stage-1 run on the ops card');
   ok(audits.some((a) => a.action === 'reader:vision-reread' && a.offers === 1), 'and gets its own audit row');
+
+  console.log('the Claude account switch (50 · Off · 60):');
+  const objects = new Map();
+  const switchStore = {
+    async get(key) { return objects.has(key) ? { bytes: objects.get(key) } : null; },
+    async put(key, bytes) { objects.set(key, bytes); },
+  };
+  const ctx2 = { ...ctx, objectStore: switchStore };
+  const call2 = (path, init = {}) => handleRequest(new Request(`https://engine.test${path}`, {
+    ...init, headers: { 'X-Ingest-Secret': 's3cret', 'content-type': 'application/json', ...(init.headers || {}) },
+  }), ctx2);
+  ok((await call2('/reader/account', { headers: { 'X-Ingest-Secret': 'wrong' } })).status === 403, '/reader/account: no ingest secret, no access');
+  const first = await (await call2('/reader/account')).json();
+  ok(first.account === 'main' && first.source === 'default', '/reader/account: nothing chosen yet, Claude 60');
+  ok((await (await call2('/vision/reader/queue?crops=5')).json()).account === 'main', 'the queue carries the switch');
+  await writeClaudeAccount(switchStore, 'off');
+  const offQueue = await (await call2('/vision/reader/queue?crops=5')).json();
+  ok(offQueue.account === 'off' && offQueue.offers.length === 0 && offQueue.reader === 'mistral' && offQueue.why === 'claude-off',
+    'switched off: the PC gets no work and Mistral reads');
+  ok((await visionReaderGate({ objectStore: switchStore, db })).claude.account === 'off', 'the gate shows the switch (the ops card)');
+  await writeClaudeAccount(switchStore, 'backup');
+  const fifty = await (await call2('/vision/reader/queue?crops=5')).json();
+  ok(fifty.account === 'backup' && fifty.mode === 'haiku', 'Claude 50 picked: the queue says so');
   close();
 }
 

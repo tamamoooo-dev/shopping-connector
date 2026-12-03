@@ -67,6 +67,7 @@ import { createD1VisionJobStore } from './storage/visionJobStore.js';
 import { createD1RegistryStore } from './storage/registryStore.js';
 import { createMinimartStore } from './storage/minimartStore.js';
 import { runMinimartTick, createSnapAsker, readerCutoffs } from './minimarts.js';
+import { readClaudeAccount } from './readerAccount.js';
 import { builtArabicNamesEnabled } from './lexicon/arabicRollout.js';
 import { createNtfyNotifier, ntfyPushDisabled } from './monitor.js';
 import { claimScheduledWatchRuns } from './watchSchedule.js';
@@ -292,8 +293,10 @@ async function runMinimartsTick(env, { scheduledTime = Date.now() } = {}) {
   const nowIso = new Date(scheduledTime).toISOString();
   const due = await store.dueShops(nowIso, 1);
   const queued = await store.pendingSnaps(1, { reread: true });
+  // The ops Claude account switch off (readerAccount.js): the PC reader is off now.
+  const readerOff = (await readClaudeAccount(context.objectStore)).account === 'off';
   // Prepared snaps the PC reader left (or it is off): Mistral's.
-  const late = due.length || queued.length ? [] : await store.lateSnaps({ ...readerCutoffs(new Date(scheduledTime)), limit: 1 });
+  const late = due.length || queued.length ? [] : await store.lateSnaps({ ...readerCutoffs(new Date(scheduledTime), { off: readerOff }), limit: 1 });
   if (!due.length && !queued.length && !late.length) return;
   const lease = createD1VisionJobStore(env.DB, { id: 'minimarts' });
   await lease.ensureRunning({ scope: 'all', origin: 'cron' });
@@ -313,6 +316,7 @@ async function runMinimartsTick(env, { scheduledTime = Date.now() } = {}) {
       media: env.MEDIA || null,
       ask,
       deadlineMs: MINIMART_DEADLINE_MS,
+      readerOff,
     }).catch((err) => ({ checked: [], read: 0, offers: 0, failed: 1, errors: [String(err?.message || err).slice(0, 200)] }));
     console.log('brochure-engine minimarts', JSON.stringify(report));
     await context.opsStore.record({

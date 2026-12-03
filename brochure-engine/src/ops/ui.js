@@ -108,6 +108,8 @@ h4.sec{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.
 .seg{display:flex;gap:4px;background:var(--card2);border-radius:10px;padding:3px;margin-bottom:10px}
 .seg button{flex:1;padding:8px;border-radius:8px;font-size:13px;font-weight:700;background:transparent;color:var(--mut)}
 .seg button.on{background:var(--acc);color:#fff}
+.seg button.on[data-account="off"]{background:var(--unk)}
+.segLabel{font-size:12px;color:var(--mut);margin:2px 0 4px}
 .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin:2px 0 10px;-webkit-overflow-scrolling:touch}
 .chip{flex:none;width:auto;padding:6px 11px;border-radius:999px;font-size:12px;font-weight:600;
   background:var(--card2);color:var(--mut);border:1px solid var(--line)}
@@ -185,6 +187,12 @@ h4.sec{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.
         <button data-mode="haiku">Haiku · PC</button>
         <button data-mode="mistral">Mistral</button>
       </div>
+      <div class="segLabel">Claude account for the PC readers (flyers and Mini marts)</div>
+      <div class="seg" id="acSeg">
+        <button data-account="backup">Claude 50</button>
+        <button data-account="off">Off</button>
+        <button data-account="main">Claude 60</button>
+      </div>
       <div id="vrLive" style="margin-top:12px"><span class="spin"></span></div>
       <div id="visionProg" style="margin-top:6px"></div>
       <div id="vrPanel"></div>
@@ -192,7 +200,7 @@ h4.sec{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.
 
     <div class="card">
       <h2>Mistral backup <span id="vmTag" class="tag">…</span></h2>
-      <div class="mut" style="margin-bottom:10px">Ministral 14B reads only while the switch is on Mistral, the PC stops asking, or both Claude accounts are out for over 2 h.</div>
+      <div class="mut" style="margin-bottom:10px">Ministral 14B reads only while the switch is on Mistral, Claude is switched off, the PC stops asking, or the Claude account is out for over 2 h.</div>
       <div id="vmPanel"><span class="spin"></span></div>
       <div id="vmLimit"></div>
     </div>
@@ -838,14 +846,16 @@ function renderVisionLive(L, r) {
     '<div style="height:6px"></div>' + tail +
     kvl("Updated", clockAt(L.at) + " · every 30 s");
 }
-/* Each Claude account in a word (the PC's run sends them; never a token). */
+/* Each Claude account in a word (the PC's run sends them; never a token).
+   main = Claude 60, backup = Claude 50 (the account switch). */
+var ACCOUNT_NAME = { main: "Claude 60", backup: "Claude 50", off: "Off" };
 function accountsText(acc) {
   if (!acc) return "";
   return Object.keys(acc).map(function (name) {
     var a = acc[name] || {};
     var st = a.state === "ok" ? "ok" : a.state === "signin" ? "signed out" : a.state === "limit" ? "at limit until " + (a.until ? clockAt(a.until) : "?") : a.state || "?";
     var login = a.login === "year-token" ? " (1-year sign-in, renew by " + a.renewBy + ")" : "";
-    return name + ": " + st + login;
+    return (ACCOUNT_NAME[name] || name) + ": " + st + login;
   }).join(" · ");
 }
 function renderVisionReader(r) {
@@ -854,14 +864,19 @@ function renderVisionReader(r) {
   $("#vrSeg").querySelectorAll("button").forEach(function (b) {
     b.classList.toggle("on", b.dataset.mode === mode);
   });
+  var claude = r.claude || {};
+  $("#acSeg").querySelectorAll("button").forEach(function (b) {
+    b.classList.toggle("on", b.dataset.account === claude.account);
+  });
   var tag = $("#vrTag");
   tag.textContent = r.reader === "haiku" ? "Haiku reading" : "Mistral reading";
-  tag.className = "tag" + (mode === "haiku" && r.reader !== "haiku" ? " warnTag" : "");
+  tag.className = "tag" + (mode === "haiku" && r.reader !== "haiku" && r.why !== "claude-off" ? " warnTag" : "");
   var why = {
     "chosen": "Mistral chosen here",
+    "claude-off": "Claude switched off here — Mistral reads",
     "pc-off": "PC reader not asking for work — Mistral reads meanwhile",
     "pc-failing": "PC reader's Claude calls keep failing — Mistral reads meanwhile",
-    "pc-limited": "both Claude accounts at their limit for over 2 h — Mistral reads meanwhile",
+    "pc-limited": "the Claude account is at its limit for over 2 h — Mistral reads meanwhile",
     "pc-holding": "Claude limit ends within 2 h — new crops wait for Haiku",
     "pc-on": "PC reader is on"
   }[r.why] || r.why || "—";
@@ -882,8 +897,30 @@ function renderVisionReader(r) {
     (run && run.accounts ? kvl("Claude accounts", accountsText(run.accounts)) : "") +
     (pc.limited_until && Date.parse(pc.limited_until) > Date.now()
       ? kvl("Claude limit until", tsShort(pc.limited_until)) : "") +
-    (r.setting.selectedAt ? kvl("Switch changed", ago(r.setting.selectedAt) + (r.setting.selectedBy ? " · " + r.setting.selectedBy : "")) : "");
+    (r.setting.selectedAt ? kvl("Switch changed", ago(r.setting.selectedAt) + (r.setting.selectedBy ? " · " + r.setting.selectedBy : "")) : "") +
+    (claude.selectedAt ? kvl("Account switch", (ACCOUNT_NAME[claude.account] || claude.account) + " · changed " + ago(claude.selectedAt)) : "");
 }
+/* The Claude account switch (owner 2026-12-03: "right activate 60 .. left
+   activate 50 .. the middle is the off button"). Both PC readers use ONLY the
+   account chosen here; a running reader follows within about a minute. */
+$("#acSeg").querySelectorAll("button").forEach(function (b) {
+  b.onclick = function () {
+    var account = b.dataset.account;
+    var msg = account === "main"
+      ? "Both PC readers (flyers and Mini marts) use Claude 60 only. They never move to Claude 50 by themselves."
+      : account === "backup"
+        ? "Both PC readers use Claude 50 only. Its limit is shared with everything else signed in to that account."
+        : "The PC readers stop using Claude. Mistral reads the flyer crops and the Mini marts snaps until you pick an account again.";
+    confirmSheet(account === "off" ? "Switch Claude off" : "Read with " + ACCOUNT_NAME[account], msg, false).then(function (ok) {
+      if (!ok) return;
+      api("claude/account", { body: { account: account, confirm: true } }).then(function (r) {
+        toast(account === "off" ? "Claude off · Mistral reads" : ACCOUNT_NAME[account] + " from the next minute");
+        renderVisionReader(r);
+        loadVisionReader(); // the bar's speed line too, not at the next poll
+      }).catch(function (e) { toast(e.message || "error", true); });
+    });
+  };
+});
 $("#vrSeg").querySelectorAll("button").forEach(function (b) {
   b.onclick = function () {
     var mode = b.dataset.mode;

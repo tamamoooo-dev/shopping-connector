@@ -1349,8 +1349,10 @@ async function loadPrepared(bucket, snap) {
 // Claude accounts are all at their limit: 'limited' (the reset is more than
 // READER_HOLD_MAX_MS away) reads like off; 'holding' keeps preparing, and the
 // snaps wait for it.
-// deps: { store, bucket, media, ask, fetchImpl, now, clock, deadlineMs }.
-export async function runMinimartTick({ store, bucket = null, media = null, ask = null, fetchImpl = fetch, now = () => new Date(), clock = () => Date.now(), deadlineMs = TICK_DEADLINE_MS }) {
+// readerOff: the ops Claude account switch is off: the PC reader counts as
+// off (report.reader 'claude-off') and Mistral reads.
+// deps: { store, bucket, media, ask, fetchImpl, now, clock, deadlineMs, readerOff }.
+export async function runMinimartTick({ store, bucket = null, media = null, ask = null, fetchImpl = fetch, now = () => new Date(), clock = () => Date.now(), deadlineMs = TICK_DEADLINE_MS, readerOff = false }) {
   const started = clock();
   const report = { checked: [], read: 0, offers: 0, reposted: 0, repeats: 0, frames: 0, readings: 0, deferred: 0, failed: 0, prepared: 0, errors: [] };
   await checkShops({ store, ask, fetchImpl, now, report });
@@ -1367,12 +1369,12 @@ export async function runMinimartTick({ store, bucket = null, media = null, ask 
     }
   }
 
-  const cutoffs = readerCutoffs(now());
-  const asking = Boolean(bucket) && await store.readerSeenSince(cutoffs.onSince);
+  const cutoffs = readerCutoffs(now(), { off: readerOff });
+  const asking = Boolean(bucket) && !readerOff && await store.readerSeenSince(cutoffs.onSince);
   const limitedUntil = asking ? await store.readerLimitedUntil() : null;
   const limited = Boolean(limitedUntil) && limitedUntil > cutoffs.holdOver;
   const readerOn = asking && !limited;
-  report.reader = !asking ? 'off' : limited ? 'limited' : limitedUntil && limitedUntil > now().toISOString() ? 'holding' : 'on';
+  report.reader = readerOff ? 'claude-off' : !asking ? 'off' : limited ? 'limited' : limitedUntil && limitedUntil > now().toISOString() ? 'holding' : 'on';
   if (limitedUntil && limitedUntil > cutoffs.holdSince) report.limitedUntil = limitedUntil;
   if (readerOn) {
     for (const snap of await store.pendingSnaps(PREPARE_PER_TICK, { reread: true })) {
@@ -1480,10 +1482,13 @@ export async function runMinimartTick({ store, bucket = null, media = null, ask 
 // `claimBefore` has expired; a snap prepared before `waitBefore` is Mistral's.
 // Its limit: one that lasts past `holdOver` is too long to wait (Mistral
 // reads); one that ends after `holdSince` still holds the waiting snaps.
-export function readerCutoffs(at) {
+// off: the ops Claude account switch is off (readerAccount.js): the reader
+// counts as off at once (no time it asked is after `onSince`).
+export const READER_NEVER_ON = '9999-12-31T23:59:59.999Z';
+export function readerCutoffs(at, { off = false } = {}) {
   const ms = at.getTime();
   return {
-    onSince: new Date(ms - READER_ON_MS).toISOString(),
+    onSince: off ? READER_NEVER_ON : new Date(ms - READER_ON_MS).toISOString(),
     claimBefore: new Date(ms - READER_CLAIM_MS).toISOString(),
     waitBefore: new Date(ms - READER_WAIT_MS).toISOString(),
     holdOver: new Date(ms + READER_HOLD_MAX_MS).toISOString(),

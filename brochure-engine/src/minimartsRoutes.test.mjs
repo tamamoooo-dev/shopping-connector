@@ -2,6 +2,7 @@
 // list shops + live offers, serve an offer's picture, remove a shop.
 import assert from 'node:assert/strict';
 import { handleRequest } from './engine.js';
+import { writeClaudeAccount } from './readerAccount.js';
 import { createMinimartStore } from './storage/minimartStore.js';
 import { createSqliteD1 } from './storage/testSqliteD1.mjs';
 
@@ -97,7 +98,18 @@ try {
   out = await res.json();
   assert.deepEqual(out.snaps, []); // the queued snap is new, not yet prepared
   assert.ok(out.prompt.includes('"Picture 1"'));
+  assert.equal(out.account, 'main'); // the ops account switch: nothing chosen, Claude 60
   assert.equal((await (await call(reader, '/minimarts/reader/status', { headers: key })).json()).reader.lastRunAt, null);
+  // The switch off (2026-12-03): no claim and no heartbeat, so Mistral reads.
+  {
+    const settings = new Map();
+    const objectStore = { async get(k) { return settings.has(k) ? { bytes: settings.get(k) } : null; }, async put(k, b) { settings.set(k, b); } };
+    await writeClaudeAccount(objectStore, 'off');
+    const seenBefore = (await minimartStore.readerStatus())?.seenAt ?? null;
+    out = await (await call({ ...reader, objectStore }, '/minimarts/reader/queue?pictures=10', { headers: key })).json();
+    assert.deepEqual([out.account, out.snaps], ['off', []]);
+    assert.equal((await minimartStore.readerStatus())?.seenAt ?? null, seenBefore);
+  }
   res = await call(reader, '/minimarts/reader/reread', { method: 'POST', headers: key, body: '{}' });
   assert.equal(res.status, 400);
   res = await call(reader, '/minimarts/reader/reread', { method: 'POST', headers: key, body: '{"all":true}' });

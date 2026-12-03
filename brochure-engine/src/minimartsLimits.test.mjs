@@ -22,6 +22,8 @@ import {
   QUIET_CHECK_MS,
   SHOP_CHECK_MS,
   MIN_FRAMES_PER_VIDEO,
+  readerCutoffs,
+  READER_NEVER_ON,
 } from './minimarts.js';
 import { createMinimartStore } from './storage/minimartStore.js';
 import { createSqliteD1 } from './storage/testSqliteD1.mjs';
@@ -197,6 +199,28 @@ const reader = (db, id) => db.prepare('SELECT status, reader, claimed_at FROM mi
     // A limit far away is capped (a typo never silences the reader for good).
     const capped = await setReaderLimit({ store, until: '2099-01-01T00:00:00Z', now });
     assert.ok(Date.parse(capped.limitedUntil) - nowMs <= 8 * DAY);
+  } finally {
+    fixture.close();
+  }
+}
+
+// --- the ops Claude account switch off (2026-12-03) -------------------------------------------
+// "the middle is the off button": the PC reader counts as off at once, even
+// though it asked a minute ago, and Mistral reads the new snap.
+{
+  const fixture = createSqliteD1(['schema.sql']);
+  try {
+    const store = createMinimartStore(fixture.db);
+    const bucket = newBucket();
+    const nowMs = Date.parse('2026-12-03T10:00:00Z');
+    const now = () => new Date(nowMs);
+    const state = { story: [], media: { 'https://p/pic.jpg': enc('PIC'), 'https://cdn/k1': enc('IMG:k1') } };
+    await store.addShop('bshaaral', now().toISOString());
+    await claimForReader({ store, now }); // the PC asked: on
+    await store.addSnaps('bshaaral', [photo('k1', now().toISOString())], now().toISOString());
+    assert.equal(readerCutoffs(now(), { off: true }).onSince, READER_NEVER_ON);
+    const report = await runMinimartTick({ store, bucket, media, ask: mistral(), fetchImpl: fetchFor(state), now, readerOff: true });
+    assert.deepEqual([report.reader, report.prepared, report.read], ['claude-off', 0, 1]);
   } finally {
     fixture.close();
   }

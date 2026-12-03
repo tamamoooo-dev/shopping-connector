@@ -766,6 +766,20 @@ const post = (ctx, path, body, headers = {}) =>
   check('vision/live: who reads + the bar from the same counts as progress',
     live.reader && live.live && live.live.waiting === prog.remaining && live.live.withCrop > 0 && 'finishAt' in live.live);
 
+  // The Claude account switch (owner 2026-12-03: "right activate 60 .. left
+  // activate 50 .. the middle is the off button").
+  const unconfirmed = await post(ctx, '/api/claude/account', { account: 'off' }, auth);
+  const switched = await (await post(ctx, '/api/claude/account', { account: 'off', confirm: true }, auth)).json();
+  const unknown = await post(ctx, '/api/claude/account', { account: 'both', confirm: true }, auth);
+  const liveOff = await (await req(ctx, '/api/vision/live', { headers: auth })).json();
+  check('Claude account switch: confirm-gated, off hands Stage 1 to Mistral, an unknown place refused',
+    unconfirmed.status >= 400 && switched.claude.account === 'off' && switched.why === 'claude-off' &&
+    unknown.status === 400 && liveOff.claude.account === 'off' && liveOff.reader === 'mistral');
+  await post(ctx, '/api/claude/account', { account: 'main', confirm: true }, auth);
+  check('the switch on the Vision card: Claude 50 · Off · Claude 60, left to right',
+    /data-account="backup">Claude 50<\/button>\s*<button data-account="off">Off<\/button>\s*<button data-account="main">Claude 60/.test(CONSOLE_HTML) &&
+    CONSOLE_HTML.includes('api("claude/account"') && CONSOLE_HTML.includes('"claude-off"'));
+
   const q = await (await req(ctx, '/api/queue', { headers: auth })).json();
   check('queue snapshot buckets', q.vision.queued === 10 && q.resolution.minted === 80 && q.resolution.deferred === 6);
 

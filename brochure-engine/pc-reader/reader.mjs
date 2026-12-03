@@ -23,15 +23,17 @@
 // prompt, tools, MCP servers, settings and prompt cache are turned off, so a
 // call carries only the pictures, the prompt and the answer.
 //
-// TWO CLAUDE ACCOUNTS (2026-11-12, owner: "use the back up account"; the
-// rules are src/readerLimits.js). The main account is the PC's own Claude
-// login. The backup is a second Claude Code sign-in kept in its own folder
-// (%USERPROFILE%\.claude-backup, or READER_BACKUP_DIR): run login-backup.cmd
-// once to sign it in. Either one signs in through its one-year token when one
-// is saved (login.mjs, save-login-token.ps1; 2026-12-02). An account that answers "You've hit your … limit ·
-// resets …" is not asked again before that time, and the other one reads
-// meanwhile. With every account at its limit the reader asks no model: it
-// tells the engine when the first one resets (POST /minimarts/reader/limit)
+// CLAUDE ACCOUNTS (the rules are src/readerLimits.js). "Claude 60" (main) is
+// the PC's own Claude login. "Claude 50" (backup) is a second Claude Code
+// sign-in kept in its own folder (%USERPROFILE%\.claude-backup, or
+// READER_BACKUP_DIR): run login-backup.cmd once to sign it in. Either one
+// signs in through its one-year token when one is saved (login.mjs,
+// save-login-token.ps1; 2026-12-02). Since 2026-12-03 the reader uses ONLY
+// the one picked on the ops switch (50 · Off · 60); it used to move to the
+// backup by itself (2026-11-12). An account that answers "You've hit your …
+// limit · resets …" is not asked again before that time. With the account at
+// its limit the reader asks no model: it
+// tells the engine when it resets (POST /minimarts/reader/limit)
 // on each 15-minute run, and the engine keeps the snaps for it when that is
 // at most 2 h away, or gives them to Mistral when it is further. What each
 // account is waiting for is kept in logs/accounts.json.
@@ -54,7 +56,7 @@ import sharp from 'sharp';
 import { loadIngestSecret } from '../local-secrets.mjs';
 import { limitOf, limitedEntry, reportUntil, usableAccount } from '../src/readerLimits.js';
 import { cropOffers } from './crop.mjs';
-import { accountEnv, readerAccounts } from './login.mjs';
+import { accountChoice, accountEnv, readerAccounts } from './login.mjs';
 import { CATEGORY_PROMPT, categoryLabel, parseCategories } from '../src/minimartCategory.js';
 
 const ENGINE = process.env.ENGINE_URL || 'https://brochure-engine.tamamoooo.workers.dev';
@@ -72,10 +74,11 @@ const CALL_TIMEOUT_MS = 5 * 60 * 1000;
 const LOG_DIR = fileURLToPath(new URL('./logs/', import.meta.url));
 const LOG_MAX_BYTES = 1024 * 1024;
 const STATE_FILE = `${LOG_DIR}accounts.json`;
-// The accounts, in the order they are used (login.mjs). The backup counts once
-// it is signed in or has a token.
-const ACCOUNTS = readerAccounts();
-const NAMES = ACCOUNTS.map((a) => a.name);
+// The ONE account the ops switch picked (login.mjs, 2026-12-03): set at the
+// start of the run; empty when the switch is off or that account is not
+// signed in here.
+let ACCOUNTS = [];
+let NAMES = [];
 
 const secret = loadIngestSecret();
 if (!secret) throw new Error('no ingest secret (.ingest.secret)');
@@ -265,6 +268,12 @@ async function readCopy(items, prompt, errors) {
 async function round() {
   const started = Date.now();
   const queue = await engine(`/minimarts/reader/queue?pictures=112`);
+  // The ops switch moved during the run: this run ends; its claim expires
+  // and the next run reads them on the account picked now.
+  if (queue.account && !NAMES.includes(queue.account)) {
+    log({ claudeAccount: queue.account, midRun: true });
+    return 0;
+  }
   if (!queue.snaps.length) return 0;
   const errors = [];
   const items = [];
@@ -407,8 +416,22 @@ async function categoryRound() {
   return categories.length;
 }
 
+// The switch, asked again before each later step: switched off (or moved)
+// meanwhile, the run ends.
+async function sameAccount(account) {
+  return (await accountChoice(engine, LOG_DIR)).account === account;
+}
+
 try {
-  if (!usable()) {
+  const choice = await accountChoice(engine, LOG_DIR);
+  if (choice.changed) log({ claudeAccount: choice.account });
+  ACCOUNTS = readerAccounts(choice.account);
+  NAMES = ACCOUNTS.map((a) => a.name);
+  if (choice.account === 'off') {
+    // The ops switch is off: no Claude; the engine has Mistral read the snaps.
+  } else if (!ACCOUNTS.length) {
+    log({ claudeAccount: choice.account, error: 'the account switched on is not signed in on the PC' });
+  } else if (!usable()) {
     await reportLimit(); // no model is asked before a reset
   } else {
     if (state.reported) {
@@ -421,10 +444,12 @@ try {
     for (let i = 0; i < MAX_ROUNDS; i += 1) {
       if (!(await round()) || !usable()) break;
     }
-    for (let i = 0; i < CROP_ROUNDS && usable(); i += 1) {
+    const still = await sameAccount(choice.account);
+    for (let i = 0; i < CROP_ROUNDS && still && usable(); i += 1) {
       if (!(await cropRound())) break;
     }
-    for (let i = 0; i < CATEGORY_ROUNDS && usable(); i += 1) {
+    const stillThen = still && await sameAccount(choice.account);
+    for (let i = 0; i < CATEGORY_ROUNDS && stillThen && usable(); i += 1) {
       if (!(await categoryRound())) break;
     }
     if (!usable()) await reportLimit();
