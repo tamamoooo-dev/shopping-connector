@@ -209,6 +209,21 @@ assert.equal(lemon.image_url, cropUrl);
 const milk = rows.find((r) => r.page_index === 0);
 assert.match(milk.search_text, /4 for 20/, 'a multi-buy keeps its count in the text');
 
+// The app's flyer viewer (GET /brochures/hotspots, as for every D4D flyer):
+// each tap box joins its offer, so a tap opens the same product card.
+res = await handleRequest(new Request(`${BASE}/brochures/hotspots?id=${encodeURIComponent(row.id)}`), ctx);
+assert.equal(res.status, 200);
+const viewer = await res.json();
+assert.equal(viewer.flyerRef, FLYER);
+const spotIds = viewer.pages.flatMap((p) => p.spots.map((s) => s.offerId));
+assert.equal(spotIds.length, 3);
+for (const id of spotIds) assert.ok(viewer.offers[id], `spot ${id} opens its product`);
+const tapped = viewer.offers[`${FLYER}-p1-1`];
+assert.equal(tapped.price, 3.99);
+assert.equal(tapped.oldPrice, 7.99);
+assert.equal(tapped.imageUrl, cropUrl);
+assert.equal(tapped.store, 'viva');
+
 // The crop is public (the app and the Vision reader load it); the rest is not.
 assert.equal(isPublicAssetKey(`flyers/pc/viva/central/${FLYER}/crops/p01-01.jpg`), true);
 assert.equal(isPublicAssetKey(`flyers/pc/viva/central/${FLYER}/package.json`), false);

@@ -37,6 +37,7 @@
 
 import { applyEnrichment } from './offers/enrich.js';
 import { unpricedOffer } from './offers/contract.js';
+import { flyerRefFromPdf } from './pcFlyer.js';
 
 // --- pure parser ---------------------------------------------------------------
 // Flyer HTML -> [{ index, spots: [{ offerId, x, y, w, h }] }] (fractions 0..1),
@@ -149,10 +150,13 @@ export function remapHotspotPages(hotspotPages, sourceIndexes) {
   return out.sort((a, b) => a.index - b.index);
 }
 
-// The D4D flyer id inside a leaflet URL: /offers/<store-slug>/<flyerId>/<slug>.
+// The flyer id a brochure's offers are stored under: D4D's from its leaflet
+// URL (/offers/<store-slug>/<flyerId>/<slug>), and a website flyer read on the
+// PC (pcFlyer.js, VIVA) by its PDF's file name — the same id the offers
+// ingest links its offers by, so its spots open their products too.
 export function flyerRefFromUrl(sourceUrl) {
   const m = /\/offers\/[^/]+\/(\d+)(?:\/|$)/.exec(String(sourceUrl || ''));
-  return m ? m[1] : null;
+  return m ? m[1] : flyerRefFromPdf(sourceUrl);
 }
 
 // --- doc builder (the /brochures/hotspots read path) ----------------------------
