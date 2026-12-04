@@ -38,6 +38,9 @@
 
 // The shop style: a person presents the offers.
 export const PRESENTER = 'presenter';
+// The other shop style (2026-12-04, VIVA): the shop posts its flyer pages as
+// Spotlight videos (minimarts.js "a flyer shop"); its cards keep the frame.
+export const FLYER = 'flyer';
 // The card's picture box (styles.css .mm-pic): 3 wide, 4 high.
 export const CARD_ASPECT = 3 / 4;
 // Room around the product box on every side, as a share of its larger side.
@@ -213,7 +216,8 @@ export function cropKeyFor(imageKey, offerId) {
   return `${base}.crop.${String(offerId).replace(/[^A-Za-z0-9._-]/g, '-')}.jpg`;
 }
 
-// The shop style as sent by the owner -> PRESENTER | null.
+// The shop style as sent by the owner -> PRESENTER | FLYER | null.
 export function shopStyle(value) {
-  return String(value ?? '').trim().toLowerCase() === PRESENTER ? PRESENTER : null;
+  const style = String(value ?? '').trim().toLowerCase();
+  return style === PRESENTER || style === FLYER ? style : null;
 }

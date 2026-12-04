@@ -75,9 +75,17 @@
 //     (lastRevealed); measured on Q's 25 videos, this keeps exactly the
 //     revealed price in every one. Its cards show a crop of the product made
 //     by the PC reader, never the frame with the person in it.
+//   • A FLYER SHOP (2026-12-04, VIVA / ڤيفا, myvivasaudi; owner: "add it to
+//     mini mart viva with its logo", then "Yes" to reading its Spotlight):
+//     no story; every few days a Spotlight video of 4–8 flyer pages. Its
+//     Spotlight videos of the last OFFER_TTL_MS are queued with its story
+//     (shopSnaps), cut at 540×960 into up to MAX_FRAMES_PER_VIDEO frames, read
+//     only by the PC reader (8 frames a call), and kept by the flyer rules
+//     ("a flyer shop" below): both copies and two frames agree on the name and
+//     price; offers end with the flyer's printed last day.
 
 import { MISTRAL_URL, postMistral, toBase64, fetchWithTimeout } from './offers/enrich.js';
-import { PRESENTER } from './minimartCrop.js';
+import { PRESENTER, FLYER } from './minimartCrop.js';
 import { withFailover, classifyMistralError } from './offers/mistralKeys.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -232,6 +240,23 @@ export function parseProfilePage(httpStatus, html) {
       postedAt: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : null,
     });
   }
+  // The Spotlight videos the page lists (newest first), for a FLYER shop
+  // (spotlightSnaps): each entry is one video.
+  const spotlight = [];
+  for (const entry of props.spotlightHighlights || []) {
+    const snap = entry?.snapList?.[0];
+    const id = valueOf(snap?.snapId) || valueOf(entry?.storyId);
+    const mediaUrl = snap?.snapUrls?.mediaUrl;
+    if (!id || !mediaUrl || snap.isSponsored || Number(snap.snapMediaType) !== 1) continue;
+    const seconds = Number(valueOf(snap.timestampInSec));
+    spotlight.push({
+      id: String(id),
+      mediaType: 'video',
+      mediaUrl,
+      previewUrl: valueOf(snap.snapUrls?.mediaPreviewUrl),
+      postedAt: Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : null,
+    });
+  }
   return {
     status: 'ok',
     profile: {
@@ -240,7 +265,18 @@ export function parseProfilePage(httpStatus, html) {
       picture: info.profilePictureUrl || null,
     },
     snaps,
+    spotlight,
   };
+}
+
+// The snaps a shop's check queues: its story, and for a FLYER shop its
+// Spotlight videos posted within OFFER_TTL_MS (an older one's offers would
+// already be over).
+export function shopSnaps(page, style, at) {
+  const story = page?.snaps || [];
+  if (style !== FLYER) return story;
+  const since = at.getTime() - OFFER_TTL_MS;
+  return [...story, ...(page?.spotlight || []).filter((s) => Date.parse(s.postedAt || '') >= since)];
 }
 
 export async function fetchProfile(username, { fetchImpl = fetch } = {}) {
@@ -283,9 +319,15 @@ export function frameTimes(durationSec, max = MAX_FRAMES_PER_VIDEO) {
   return Array.from({ length: n }, (_, i) => Math.round(((i + 0.5) * length / n) * 100) / 100);
 }
 
-async function cutFrame(media, bytes, seconds) {
+// A flyer page's small print reads better at the video's own 540×960 (measured
+// 2026-12-04: "Milba", "Mersin", "Quotidien" read right; at 480 px "Milka",
+// "Merlin", "Quelities").
+export const FRAME_SIZE = { width: 480, height: 854 };
+export const FLYER_FRAME_SIZE = { width: 540, height: 960 };
+
+async function cutFrame(media, bytes, seconds, size = FRAME_SIZE) {
   const res = await media.input(new Blob([bytes]).stream())
-    .transform({ width: 480, height: 854, fit: 'contain' })
+    .transform({ ...size, fit: 'contain' })
     .output({ mode: 'frame', time: `${seconds}s`, format: 'jpg' })
     .response();
   // The binding reports "Seek time exceeds media duration" either by throwing
@@ -837,16 +879,23 @@ export function agreeCopies(first, second) {
 // video's frames (a price in two frames, or in one frame by both copies,
 // stands). A name shows only its words printed in both copies of its
 // picture, a size only when its numbers are. -> [{ …offer, frame }]
-export function offersFromCopies(pictures, { framed = false, ignore = null, presenter = false } = {}) {
+export function offersFromCopies(pictures, { framed = false, ignore = null, presenter = false, flyer = false } = {}) {
   const read = pictures.map((p) => {
-    const copies = (p.copies || []).slice(0, 2).map(copyOfPicture);
+    const copies = (p.copies || []).slice(0, 2).map(flyer ? flyerCopy : copyOfPicture);
+    const agree = flyer ? (a, b) => agreeFlyerCopies(a, b, ignore) : agreeCopies;
     return {
-      texts: copies.map((c) => c.lines.join('\n')),
-      offers: copies.length === 2 ? agreeCopies(copies[0].offers, copies[1].offers) : [],
+      // A flyer copy often copies only the headings as lines: the names it
+      // read count as its text, so a word shows when both copies wrote it.
+      texts: copies.map((c) => (flyer ? [...c.lines, ...c.offers.map((o) => o.name)] : c.lines).join('\n')),
+      offers: copies.length === 2 ? agree(copies[0].offers, copies[1].offers) : [],
     };
   });
   let candidates;
-  if (framed) {
+  // A flyer shop (above): only what both copies of FLYER_MIN_FRAMES frames show.
+  if (flyer) {
+    const validTo = flyerLastDay(read.flatMap((r) => r.texts));
+    candidates = (framed ? flyerFrames(read.map((r) => r.offers), ignore) : []).map((c) => ({ ...c, validTo }));
+  } else if (framed) {
     const { accepted, single } = groupFrames(read.map((r) => r.offers));
     candidates = dropSizeTwins(dropOldPriceTwins(dedupeDeals([...accepted, ...single])));
     if (presenter) candidates = lastRevealed(candidates, read.map((r) => r.offers));
@@ -868,6 +917,163 @@ export function offersFromCopies(pictures, { framed = false, ignore = null, pres
       sizePrinted: offer.size ? Number(sizePrintedIn(offer.size, texts)) : null,
     };
   });
+}
+
+// --- a flyer shop (2026-12-04) ----------------------------------------------------------
+// VIVA (myvivasaudi) posts no story: its offers are Spotlight videos, each a
+// slideshow of 4–8 flyer pages (~3 s a page, 12–20 products a page, every
+// price in a drawn price box). The story rules don't fit such a page
+// (measured on 41 frames of 3 videos, 2026-12-04):
+//   – the reader copies the product names into "lines" but not the boxed
+//     prices, so "a price counts only when a copied line prints it" kept 1
+//     offer of ~150;
+//   – one product's old price is often another product's price (Mersin 4.99
+//     was 9.99, Sadia griller 9.99), so dropOldPriceTwins dropped real offers;
+//   – many products share a price, so pairing "else the same price" and
+//     groupFrames' one-offer-per-price merged different products.
+// So a FLYER shop's offers stand on agreement instead: both copies of a frame
+// list the product (same price and count, and the same name), and at least
+// FLYER_MIN_FRAMES frames show it (a page stays up ~3 s, frames are a second
+// or two apart). Pairing two copies by "the only offer at that price" was
+// tried and dropped: it put the waffles' name on the fries' 5.99. Its snaps
+// wait for the PC reader; Mistral never reads them.
+export const FLYER_MIN_FRAMES = 2;
+// Two flyer names are the same product when this share of all their words is
+// common (Jaccard): "Milba Akawi Cheese 180g" and "Milba Kashkaval Cheese
+// 250g" share 2 of 6 and are two products.
+export const FLYER_SAME_NAME = 0.5;
+
+export function flyerNameScore(a, b, ignore = null) {
+  const ta = nameTokens(a, ignore);
+  const tb = nameTokens(b, ignore);
+  if (!ta.size || !tb.size) return 0;
+  let common = 0;
+  for (const t of ta) if (tb.has(t)) common += 1;
+  return common / (ta.size + tb.size - common);
+}
+
+const sameTerms = (a, b) => samePrice(a.price, b.price) && (a.count || 1) === (b.count || 1);
+const flyerNames = (o) => [o.name, ...(o.names || [])].filter(Boolean);
+const bestNameScore = (a, b, ignore) => Math.max(0, ...flyerNames(a).flatMap((x) => flyerNames(b).map((y) => flyerNameScore(x, y, ignore))));
+
+// The same flyer deal: same price and count, and the same product's name.
+export function sameFlyerDeal(a, b, ignore = null) {
+  return sameTerms(a, b) && bestNameScore(a, b, ignore) >= FLYER_SAME_NAME;
+}
+
+// One copy of one flyer frame -> its offers. No printed-line rule (above);
+// an old price drops only the same product's twin; exact repeats go.
+export function flyerCopy(entry) {
+  const lines = Array.isArray(entry?.lines) ? entry.lines.map((l) => String(l ?? '')) : [];
+  const read = parseSnapReading(entry) || [];
+  const offers = [];
+  for (const o of read) if (!offers.some((x) => sameTerms(x, o) && flyerNameScore(x.name, o.name) === 1)) offers.push(o);
+  const kept = offers.filter((o) => !offers.some((other) => other !== o && samePrice(other.wasPrice, o.price)
+    && flyerNameScore(other.name, o.name) >= FLYER_SAME_NAME));
+  return { lines, offers: dropSizeTwins(kept) };
+}
+
+// a and b are one product: same price and count, and the same name -> the
+// name's score, or -1.
+function flyerMatch(a, b, ignore) {
+  if (!sameTerms(a, b)) return -1;
+  const score = bestNameScore(a, b, ignore);
+  return score >= FLYER_SAME_NAME ? score : -1;
+}
+
+// Two copies of one flyer frame -> the offers both list, one to one.
+export function agreeFlyerCopies(first, second, ignore = null) {
+  const left = [...second];
+  const out = [];
+  for (const a of first) {
+    let best = -1;
+    let k = -1;
+    left.forEach((b, i) => {
+      const score = flyerMatch(a, b, ignore);
+      if (score > best) [best, k] = [score, i];
+    });
+    if (k < 0) continue;
+    const [b] = left.splice(k, 1);
+    out.push({ ...a, wasPrice: samePrice(a.wasPrice, b.wasPrice) ? a.wasPrice : null, votes: 2, names: [b.name] });
+  }
+  return out;
+}
+
+// Each frame's agreed offers (frame order) -> the offers at least
+// FLYER_MIN_FRAMES frames show, one per product, each from the first frame
+// that shows it. A frame adds to a product at most once.
+export function flyerFrames(frameOffers, ignore = null) {
+  const products = [];
+  frameOffers.forEach((offers, frame) => {
+    for (const offer of offers || []) {
+      let best = -1;
+      let pick = null;
+      for (const p of products) {
+        if (p.frames.has(frame)) continue;
+        const score = flyerMatch(offer, p.entries[p.entries.length - 1], ignore);
+        if (score > best) [best, pick] = [score, p];
+      }
+      if (!pick) {
+        pick = { frames: new Set(), entries: [] };
+        products.push(pick);
+      }
+      pick.frames.add(frame);
+      pick.entries.push(offer);
+    }
+  });
+  return products.filter((p) => p.frames.size >= FLYER_MIN_FRAMES).map((p) => frameOffer(p.frames, p.entries));
+}
+
+// A flyer prints its dates ("4 - 5 Dec 2026", "25 Nov - 1 Dec 2026", "25
+// نوفمبر - 1 ديسمبر 2026"): its offers end with its last day, at midnight in
+// Riyadh, instead of OFFER_TTL_MS after the posting (a weekend flyer posted on
+// Thursday would otherwise show its prices for five more days). texts: every
+// copy's text of every frame; the last day stands only when at least two of
+// them print it (both copies, or two frames). -> ISO end, or null.
+const MONTHS = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+  يناير: 0, فبراير: 1, مارس: 2, ابريل: 3, مايو: 4, يونيو: 5, يوليو: 6, اغسطس: 7, سبتمبر: 8, اكتوبر: 9, نوفمبر: 10, ديسمبر: 11,
+};
+const monthOf = (word) => {
+  const w = String(word || '').toLowerCase().replace(/[أإآ]/g, 'ا');
+  return MONTHS[w] ?? MONTHS[w.slice(0, 3)] ?? null;
+};
+const DATE_RANGE = /(\d{1,2})\s*([a-zء-ي]+)?\s*[-–—]\s*(\d{1,2})\s*([a-zء-ي]+)\s*,?\s*(20\d\d)/gi;
+const RIYADH_MIDNIGHT_UTC_HOUR = 21; // 24:00 in Riyadh (UTC+3)
+
+export function flyerLastDay(texts) {
+  const votes = new Map();
+  for (const text of [].concat(texts || [])) {
+    const found = new Set();
+    for (const m of normalizeDigits(String(text || '')).matchAll(DATE_RANGE)) {
+      const endMonth = monthOf(m[4]);
+      const startMonth = m[2] ? monthOf(m[2]) : endMonth;
+      if (endMonth == null || startMonth == null) continue;
+      const year = Number(m[5]);
+      const startDay = Number(m[1]);
+      const endDay = Number(m[3]);
+      const startYear = startMonth > endMonth ? year - 1 : year;
+      const start = Date.UTC(startYear, startMonth, startDay);
+      const end = Date.UTC(year, endMonth, endDay, RIYADH_MIDNIGHT_UTC_HOUR);
+      const valid = endDay >= 1 && endDay <= 31 && startDay >= 1 && startDay <= 31
+        && new Date(Date.UTC(year, endMonth, endDay)).getUTCDate() === endDay && start < end && end - start <= 31 * DAY_MS;
+      if (valid) found.add(new Date(end).toISOString());
+    }
+    for (const iso of found) votes.set(iso, (votes.get(iso) || 0) + 1);
+  }
+  let best = null;
+  for (const [iso, n] of votes) if (n >= 2 && (!best || n > votes.get(best))) best = iso;
+  return best;
+}
+
+// When an offer posted at `postedIso` ends: OFFER_TTL_MS later, or sooner
+// when its flyer's last day (validTo) is printed and near the posting.
+export function offerEnds(postedIso, validTo = null) {
+  const posted = Date.parse(postedIso);
+  const ttl = posted + OFFER_TTL_MS;
+  const last = Date.parse(validTo || '');
+  if (!Number.isFinite(last) || last < posted - DAY_MS || last > posted + 31 * DAY_MS) return new Date(ttl).toISOString();
+  return new Date(Math.min(ttl, last)).toISOString();
 }
 
 // --- one snap ----------------------------------------------------------------------------
@@ -908,7 +1114,8 @@ export async function loadSnapPictures(snap, { media = null, framesAllowed = MAX
   for (const t of frameTimes(mp4DurationSec(file.bytes), framesAllowed)) {
     report.frames += 1; // a refused cut still counts against the monthly allowance
     try {
-      pictures.push({ bytes: await cutFrame(media, file.bytes, t), contentType: 'image/jpeg', ref: `f${Math.round(t * 10)}` });
+      const size = snap.shopStyle === FLYER ? FLYER_FRAME_SIZE : FRAME_SIZE;
+      pictures.push({ bytes: await cutFrame(media, file.bytes, t, size), contentType: 'image/jpeg', ref: `f${Math.round(t * 10)}` });
     } catch (err) {
       if (/exceeds media duration/i.test(String(err?.message))) break;
       throw err;
@@ -1061,8 +1268,9 @@ async function checkShops({ store, ask, fetchImpl, now, report }) {
   for (const shop of await store.dueShops(now().toISOString(), SHOPS_PER_TICK)) {
     const page = await fetchProfile(shop.username, { fetchImpl });
     const at = now();
-    const added = page.status === 'ok' ? await store.addSnaps(shop.username, page.snaps, at.toISOString()) : 0;
-    const newest = page.snaps.map((s) => s.postedAt).filter(Boolean).sort().pop() || null;
+    const snaps = page.status === 'ok' ? shopSnaps(page, shop.style, at) : [];
+    const added = snaps.length ? await store.addSnaps(shop.username, snaps, at.toISOString()) : 0;
+    const newest = snaps.map((s) => s.postedAt).filter(Boolean).sort().pop() || null;
     const quiet = page.status === 'ok' && isQuietShop({ lastPostAt: newest || shop.lastPostAt, addedAt: shop.addedAt }, at);
     const retryMs = page.status === 'blocked' ? BLOCKED_RETRY_MS : page.status === 'error' ? ERROR_RETRY_MS : quiet ? QUIET_CHECK_MS : SHOP_CHECK_MS;
     await store.recordCheck(shop.username, {
@@ -1074,9 +1282,9 @@ async function checkShops({ store, ask, fetchImpl, now, report }) {
       nextCheckAt: new Date(at.getTime() + retryMs).toISOString(),
     });
     await store.logCheck(shop.username, {
-      status: page.status, error: page.error || null, snaps: page.snaps.length, added, checkedAt: at.toISOString(),
+      status: page.status, error: page.error || null, snaps: snaps.length, added, checkedAt: at.toISOString(),
     }).catch(() => {}); // the history never stops a check
-    const entry = { shop: shop.username, status: page.status, snaps: page.snaps.length, added, ...(quiet ? { quiet: true } : {}) };
+    const entry = { shop: shop.username, status: page.status, snaps: snaps.length, added, ...(quiet ? { quiet: true } : {}) };
     // Once per picture: a shop that changes its picture is looked at again,
     // and a failed look is tried again at the next check.
     const picture = page.status === 'ok' ? page.profile?.picture : null;
@@ -1106,7 +1314,6 @@ async function checkShops({ store, ask, fetchImpl, now, report }) {
 async function saveOffers({ store, bucket, snap, offers, at }) {
   const nowIso = at.toISOString();
   const posted = snap.postedAt || nowIso;
-  const expiresAt = new Date(Date.parse(posted) + OFFER_TTL_MS).toISOString();
   let history = await store.recentOffers(snap.username, new Date(at.getTime() - REPEAT_LOOKBACK_MS).toISOString());
   const own = snap.reread ? await store.offersOfSnap(snap.snapId) : [];
   if (snap.reread) history = history.filter((o) => o.snapId !== snap.snapId);
@@ -1127,6 +1334,8 @@ async function saveOffers({ store, bucket, snap, offers, at }) {
   let rewritten = 0;
   for (const offer of offers) {
     n += 1;
+    // A flyer's offer ends with its printed last day (flyerLastDay).
+    const expiresAt = offerEnds(posted, offer.validTo);
     if (snap.reread) {
       let k = own.findIndex((o) => !o.used && samePrice(o.price, offer.price) && (o.count || 1) === (offer.count || 1));
       if (k < 0) k = own.findIndex((o) => !o.used && samePrice(o.price, offer.price));
@@ -1138,7 +1347,9 @@ async function saveOffers({ store, bucket, snap, offers, at }) {
         continue;
       }
     }
-    const earlier = history.find((o) => sameDeal(o, offer, ignore));
+    // A flyer page holds many products at one price and with shared words
+    // ("Milba … Cheese"): its deals need the same name, not a similar one.
+    const earlier = history.find((o) => (snap.shopStyle === FLYER ? sameFlyerDeal : sameDeal)(o, offer, ignore));
     if (earlier) {
       if (!shown.includes(earlier.id)) {
         await store.repostOffer(earlier.id, { postedAt: posted, expiresAt });
@@ -1239,11 +1450,15 @@ export function pacedFrames({ used, videosPerDay, at }) {
 
 // The frames one video may be cut into now. Videos a day are counted over
 // the last week, or since the first snap seen when that is later.
-async function framesAllowedNow(store, media, now, username = null) {
+async function framesAllowedNow(store, media, now, username = null, style = null) {
   if (!media) return 0;
   const at = now();
   const weekAgo = new Date(at.getTime() - PACE_LOOKBACK_MS).toISOString();
   const used = await store.framesSince(`${at.toISOString().slice(0, 7)}-01T00:00:00.000Z`);
+  // A flyer video shows a page ~3 s: fewer frames than one every 1–2 s leave
+  // pages in a single frame, and a single frame never stands (FLYER_MIN_FRAMES).
+  // A few videos a week, so the month's allowance is not paced for them.
+  if (style === FLYER) return Math.max(0, Math.min(FRAME_MONTHLY_CAP - used, MAX_FRAMES_PER_VIDEO));
   const pace = await store.videoPace(weekAgo);
   const since = Math.max(at.getTime() - PACE_LOOKBACK_MS, Date.parse(pace.firstSeen || at.toISOString()));
   const paced = pacedFrames({ used, videosPerDay: pace.videos / Math.max(1, (at.getTime() - since) / DAY_MS), at });
@@ -1282,7 +1497,7 @@ async function prepareSnap({ store, bucket, media, snap, fetchImpl, now, report 
   try {
     const loaded = await loadSnapPictures(snap, {
       media,
-      framesAllowed: snap.mediaType === 'video' ? await framesAllowedNow(store, media, now, snap.username) : 0,
+      framesAllowed: snap.mediaType === 'video' ? await framesAllowedNow(store, media, now, snap.username, snap.shopStyle) : 0,
       fetchImpl,
       findRepeat: snap.reread ? null : (hash) => store.findReadSnapByHash(snap.username, hash, snap.snapId),
       report: usage,
@@ -1390,7 +1605,7 @@ export async function runMinimartTick({ store, bucket = null, media = null, ask 
     report.skipped = 'no_model';
     return report;
   }
-  const queue = readerOn ? [] : await store.pendingSnaps(SNAPS_PER_TICK);
+  const queue = readerOn ? [] : await store.pendingSnaps(SNAPS_PER_TICK, { flyer: false });
   if (bucket && queue.length < SNAPS_PER_TICK) queue.push(...await store.lateSnaps({ ...cutoffs, limit: SNAPS_PER_TICK - queue.length }));
   for (const snap of queue) {
     if (late()) {
@@ -1534,6 +1749,8 @@ export async function claimForReader({ store, now = () => new Date(), maxPicture
     snapId: s.snapId,
     username: s.username,
     shopTitle: s.shopTitle,
+    // 'flyer': the PC reader sends its frames in smaller groups (FLYER_BATCH).
+    shopStyle: s.shopStyle ?? null,
     mediaType: s.mediaType,
     framed: s.pictures.some(isFrameRef),
     pictures: s.pictures.map((ref) => ({ ref, key: pictureKey(s, ref) })),
@@ -1560,7 +1777,7 @@ export async function saveReaderReadings({ store, bucket = null, readings, now =
       continue;
     }
     const pictures = snap.pictures.map((ref) => ({ ref, copies: Array.isArray(byRef.get(ref).copies) ? byRef.get(ref).copies : [] }));
-    const offers = offersFromCopies(pictures, { framed: snap.pictures.some(isFrameRef), ignore: shopWords(snap.shopTitle), presenter: snap.shopStyle === PRESENTER })
+    const offers = offersFromCopies(pictures, { framed: snap.pictures.some(isFrameRef), ignore: shopWords(snap.shopTitle), presenter: snap.shopStyle === PRESENTER, flyer: snap.shopStyle === FLYER })
       .map((o) => ({ ...o, image: { ref: pictures[o.frame].ref } }));
     if (!(await store.startSaving(snapId, READER))) {
       results.push({ snapId, status: 'conflict' });

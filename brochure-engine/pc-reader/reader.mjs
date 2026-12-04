@@ -62,6 +62,10 @@ import { CATEGORY_PROMPT, categoryLabel, parseCategories } from '../src/minimart
 const ENGINE = process.env.ENGINE_URL || 'https://brochure-engine.tamamoooo.workers.dev';
 const MODEL = 'claude-haiku-5-5';
 const BATCH = 28;
+// A flyer shop's frame (2026-12-04, VIVA) is a whole flyer page: ~1.9k answer
+// tokens a frame at 540×960 (11 frames = 20.6k, measured), so 28 would pass
+// the answer's limit and come back cut off. Its frames go 8 to a call.
+const FLYER_BATCH = 8;
 const LONG_EDGE = 1092;
 const WORKERS = 2;
 const MAX_ROUNDS = process.argv.includes('--once') ? 1 : 10;
@@ -239,10 +243,13 @@ function entriesOf(raw) {
   }
 }
 
-// Reads `items` ([{ id, data }]) in batches, `copy` -> Map id -> entry.
+// Reads `items` ([{ id, data, flyer }]) in batches, `copy` -> Map id -> entry.
+// A flyer shop's frames are batched apart, FLYER_BATCH to a call.
 async function readCopy(items, prompt, errors) {
   const groups = [];
-  for (let i = 0; i < items.length; i += BATCH) groups.push(items.slice(i, i + BATCH));
+  for (const [list, size] of [[items.filter((i) => !i.flyer), BATCH], [items.filter((i) => i.flyer), FLYER_BATCH]]) {
+    for (let i = 0; i < list.length; i += size) groups.push(list.slice(i, i + size));
+  }
   const found = new Map();
   let next = 0;
   const worker = async () => {
@@ -279,12 +286,12 @@ async function round() {
   const items = [];
   const broken = new Set();
   let next = 0;
-  const flat = queue.snaps.flatMap((s) => s.pictures.map((p) => ({ snap: s.snapId, ref: p.ref, url: p.url })));
+  const flat = queue.snaps.flatMap((s) => s.pictures.map((p) => ({ snap: s.snapId, ref: p.ref, url: p.url, flyer: s.shopStyle === 'flyer' })));
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (next < flat.length) {
       const p = flat[next++];
       try {
-        items.push({ id: `${p.snap}\n${p.ref}`, snap: p.snap, data: await picture(p.url) });
+        items.push({ id: `${p.snap}\n${p.ref}`, snap: p.snap, flyer: p.flyer, data: await picture(p.url) });
       } catch (err) {
         broken.add(p.snap);
         errors.push(`${p.snap} ${p.ref}: ${String(err?.message || err).slice(0, 120)}`);

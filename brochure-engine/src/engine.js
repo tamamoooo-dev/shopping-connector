@@ -74,7 +74,7 @@ import {
   summarizeD4dResult,
 } from './collectors/d4dResumable.js';
 import {
-  fetchProfile, resolveShopLink, MAX_SHOPS, BATCH_READ_PROMPT, READER_MAX_PICTURES,
+  fetchProfile, resolveShopLink, shopSnaps, MAX_SHOPS, BATCH_READ_PROMPT, READER_MAX_PICTURES,
   claimForReader, saveReaderReadings, queueReread, setReaderLimit, ownerShopName,
 } from './minimarts.js';
 import { PRESENTER, cropKeyFor, shopStyle } from './minimartCrop.js';
@@ -881,9 +881,12 @@ export async function handleRequest(request, ctx) {
     const nowIso = now.toISOString();
     await ctx.minimartStore.addShop(username, nowIso);
     // { style: 'presenter' }: a person presents its offers (minimartCrop.js);
+    // { style: 'flyer' }: its flyer pages come as Spotlight videos (minimarts.js);
     // { style: null } turns it off. Left out: unchanged.
+    let style = existing.find((s) => s.username === username)?.style ?? null;
     if (body && Object.prototype.hasOwnProperty.call(body, 'style')) {
-      await ctx.minimartStore.setShopStyle(username, shopStyle(body.style));
+      style = shopStyle(body.style);
+      await ctx.minimartStore.setShopStyle(username, style);
     }
     // { nameAr, nameEn }: the owner's name for the shop, shown instead of its
     // profile name (Q: "محمد عمر / كيو🛒" → كيو / Q); null clears it, left out
@@ -893,12 +896,13 @@ export async function handleRequest(request, ctx) {
     if (body && Object.prototype.hasOwnProperty.call(body, 'nameEn')) names.en = ownerShopName(body.nameEn);
     if (Object.keys(names).length) await ctx.minimartStore.setShopNames(username, names);
     if (page.status === 'ok') {
-      const added = await ctx.minimartStore.addSnaps(username, page.snaps, nowIso);
+      const snaps = shopSnaps(page, style, now);
+      const added = await ctx.minimartStore.addSnaps(username, snaps, nowIso);
       await ctx.minimartStore.recordCheck(username, {
         status: 'ok',
         error: null,
         profile: page.profile,
-        lastPostAt: page.snaps.map((s) => s.postedAt).filter(Boolean).sort().pop() || null,
+        lastPostAt: snaps.map((s) => s.postedAt).filter(Boolean).sort().pop() || null,
         checkedAt: nowIso,
         nextCheckAt: new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString(),
       });

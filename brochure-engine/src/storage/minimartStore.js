@@ -177,13 +177,13 @@ export function createMinimartStore(db) {
     async dueShops(nowIso, limit) {
       const { results } = await db
         .prepare(
-          `SELECT username, picture_kind_of, last_post_at, added_at FROM minimart_shops
+          `SELECT username, picture_kind_of, last_post_at, added_at, style FROM minimart_shops
            WHERE active = 1 AND (next_check_at IS NULL OR next_check_at <= ?)
            ORDER BY next_check_at LIMIT ?`,
         )
         .bind(nowIso, limit)
         .all();
-      return (results || []).map((r) => ({ username: r.username, pictureKindOf: r.picture_kind_of, lastPostAt: r.last_post_at ?? null, addedAt: r.added_at ?? null }));
+      return (results || []).map((r) => ({ username: r.username, pictureKindOf: r.picture_kind_of, lastPostAt: r.last_post_at ?? null, addedAt: r.added_at ?? null, style: r.style ?? null }));
     },
 
     async setPictureKind(username, kind, pictureUrl) {
@@ -248,15 +248,18 @@ export function createMinimartStore(db) {
     // Oldest posting first, so a shop's offers land in the order it posted.
     // A snap queued to be read again by the PC reader (reread) is left out
     // unless asked for: Mistral never reads it.
-    async pendingSnaps(limit, { reread = false } = {}) {
+    // flyer: false leaves a FLYER shop's snaps out (Mistral's queue: they wait
+    // for the PC reader).
+    async pendingSnaps(limit, { reread = false, flyer = true } = {}) {
       const { results } = await db
         .prepare(
           `SELECT ${SNAP_COLUMNS} FROM minimart_snaps s
            JOIN minimart_shops m ON m.username = s.username AND m.active = 1
            WHERE s.status = 'new' AND (?2 = 1 OR COALESCE(s.reread, 0) = 0)
+             AND (?3 = 1 OR COALESCE(m.style, '') <> 'flyer')
            ORDER BY COALESCE(s.posted_at, s.seen_at) LIMIT ?1`,
         )
-        .bind(limit, reread ? 1 : 0)
+        .bind(limit, reread ? 1 : 0, flyer ? 1 : 0)
         .all();
       return (results || []).map(snapOut);
     },
@@ -349,7 +352,7 @@ export function createMinimartStore(db) {
           `SELECT ${SNAP_COLUMNS} FROM minimart_snaps s
            JOIN minimart_shops m ON m.username = s.username AND m.active = 1
            WHERE s.status = 'prepared'
-             AND (s.prepared_at >= ?1 OR COALESCE(s.reread, 0) = 1
+             AND (s.prepared_at >= ?1 OR COALESCE(s.reread, 0) = 1 OR COALESCE(m.style, '') = 'flyer'
                   OR EXISTS (SELECT 1 FROM minimart_reader r WHERE r.name = 'pc' AND r.limited_until > ?4))
              AND (s.reader IS NULL OR s.claimed_at < ?2)
            ORDER BY COALESCE(s.posted_at, s.seen_at) LIMIT ?3`,
@@ -409,7 +412,7 @@ export function createMinimartStore(db) {
         .prepare(
           `SELECT ${SNAP_COLUMNS} FROM minimart_snaps s
            JOIN minimart_shops m ON m.username = s.username AND m.active = 1
-           WHERE s.status = 'prepared' AND COALESCE(s.reread, 0) = 0
+           WHERE s.status = 'prepared' AND COALESCE(s.reread, 0) = 0 AND COALESCE(m.style, '') <> 'flyer'
              AND (s.reader IS NULL OR s.reader = 'mistral' OR s.claimed_at < ?2)
              AND (NOT EXISTS (SELECT 1 FROM minimart_reader r WHERE r.name = 'pc' AND r.seen_at >= ?1)
                   OR EXISTS (SELECT 1 FROM minimart_reader r WHERE r.name = 'pc' AND r.limited_until > ?5)
