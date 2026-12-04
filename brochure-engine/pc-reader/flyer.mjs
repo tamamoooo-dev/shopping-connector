@@ -215,6 +215,9 @@ async function readFlyer(provider, region, current, { ask, engine, log }) {
 export async function runFlyers({ ask, engine, log, force = false }) {
   const state = loadState();
   if (!force && Date.now() - (Date.parse(state.checkedAt || '') || 0) < CHECK_EVERY_MS) return [];
+  // Marked first: a second run started meanwhile (by hand) leaves it alone.
+  state.checkedAt = new Date().toISOString();
+  saveState(state);
   const reports = [];
   for (const provider of PC_FLYER_PROVIDERS) {
     for (const [region, regionConfig] of Object.entries(provider.regions)) {
@@ -234,7 +237,5 @@ export async function runFlyers({ ask, engine, log, force = false }) {
       }
     }
   }
-  state.checkedAt = new Date().toISOString();
-  saveState(state);
   return reports;
 }
