@@ -961,6 +961,33 @@ export function sameFlyerDeal(a, b, ignore = null) {
   return sameTerms(a, b) && bestNameScore(a, b, ignore) >= FLYER_SAME_NAME;
 }
 
+// ALREADY IN THE WEBSITE FLYER (2026-12-04, owner: "If the offers already in
+// the flyer .. we should not extract them again"). VIVA's Spotlight shows
+// pages of its flyers, and its weekly flyer is also read from VIVA's own site
+// and published as the VIVA store (pcFlyer.js). A Mini marts offer that is
+// already there — the same deal: price, count and name (sameFlyerDeal) — is
+// not saved again, and one saved before the website flyer was read is retired
+// when it is published (retireFlyerDuplicates). `known` is the website
+// flyer's offers as { name, names, price, count }.
+export function alreadyInFlyer(offer, known, ignore = null) {
+  return Array.isArray(known) && known.some((k) => sameFlyerDeal(k, offer, ignore));
+}
+
+// The shop's live offers that the website flyer has -> retired now. -> count.
+export async function retireFlyerDuplicates({ store, username, known, now = new Date() }) {
+  if (!known?.length) return 0;
+  const nowIso = now.toISOString();
+  const live = (await store.recentOffers(username, new Date(now.getTime() - 31 * DAY_MS).toISOString()))
+    .filter((o) => o.expiresAt > nowIso);
+  let retired = 0;
+  for (const offer of live) {
+    if (!alreadyInFlyer({ name: offer.shownName || offer.name, names: [offer.name], price: offer.price, count: offer.count }, known)) continue;
+    await store.retireOffer(offer.id, nowIso);
+    retired += 1;
+  }
+  return retired;
+}
+
 // One copy of one flyer frame -> its offers. No printed-line rule (above);
 // an old price drops only the same product's twin; exact repeats go.
 export function flyerCopy(entry) {
@@ -1041,24 +1068,32 @@ const monthOf = (word) => {
 const DATE_RANGE = /(\d{1,2})\s*([a-zء-ي]+)?\s*[-–—]\s*(\d{1,2})\s*([a-zء-ي]+)\s*,?\s*(20\d\d)/gi;
 const RIYADH_MIDNIGHT_UTC_HOUR = 21; // 24:00 in Riyadh (UTC+3)
 
+// Every printed "2 - 8 Dec 2026" range in one text -> [{ start, end }] (ms):
+// start = the first day at 00:00 UTC, end = the last day at 24:00 in Riyadh.
+// Shared with the website-flyer reader (pcFlyer.js).
+export function printedDateRanges(text) {
+  const ranges = [];
+  for (const m of normalizeDigits(String(text || '')).matchAll(DATE_RANGE)) {
+    const endMonth = monthOf(m[4]);
+    const startMonth = m[2] ? monthOf(m[2]) : endMonth;
+    if (endMonth == null || startMonth == null) continue;
+    const year = Number(m[5]);
+    const startDay = Number(m[1]);
+    const endDay = Number(m[3]);
+    const startYear = startMonth > endMonth ? year - 1 : year;
+    const start = Date.UTC(startYear, startMonth, startDay);
+    const end = Date.UTC(year, endMonth, endDay, RIYADH_MIDNIGHT_UTC_HOUR);
+    const valid = endDay >= 1 && endDay <= 31 && startDay >= 1 && startDay <= 31
+      && new Date(Date.UTC(year, endMonth, endDay)).getUTCDate() === endDay && start < end && end - start <= 31 * DAY_MS;
+    if (valid) ranges.push({ start, end });
+  }
+  return ranges;
+}
+
 export function flyerLastDay(texts) {
   const votes = new Map();
   for (const text of [].concat(texts || [])) {
-    const found = new Set();
-    for (const m of normalizeDigits(String(text || '')).matchAll(DATE_RANGE)) {
-      const endMonth = monthOf(m[4]);
-      const startMonth = m[2] ? monthOf(m[2]) : endMonth;
-      if (endMonth == null || startMonth == null) continue;
-      const year = Number(m[5]);
-      const startDay = Number(m[1]);
-      const endDay = Number(m[3]);
-      const startYear = startMonth > endMonth ? year - 1 : year;
-      const start = Date.UTC(startYear, startMonth, startDay);
-      const end = Date.UTC(year, endMonth, endDay, RIYADH_MIDNIGHT_UTC_HOUR);
-      const valid = endDay >= 1 && endDay <= 31 && startDay >= 1 && startDay <= 31
-        && new Date(Date.UTC(year, endMonth, endDay)).getUTCDate() === endDay && start < end && end - start <= 31 * DAY_MS;
-      if (valid) found.add(new Date(end).toISOString());
-    }
+    const found = new Set(printedDateRanges(text).map((r) => new Date(r.end).toISOString()));
     for (const iso of found) votes.set(iso, (votes.get(iso) || 0) + 1);
   }
   let best = null;
@@ -1762,7 +1797,9 @@ export async function claimForReader({ store, now = () => new Date(), maxPicture
 // longer holds (Mistral took it, or it was read) is a conflict and changes
 // nothing. readings: [{ snapId, pictures: [{ ref, copies: [entry, entry] }] }]
 // -> [{ snapId, status: read | conflict | invalid | error, offers, reposted }]
-export async function saveReaderReadings({ store, bucket = null, readings, now = () => new Date() }) {
+// `knownOffers(username)` -> the offers already in that shop's website
+// flyer (alreadyInFlyer), or [] when it has none.
+export async function saveReaderReadings({ store, bucket = null, readings, now = () => new Date(), knownOffers = null }) {
   const results = [];
   for (const reading of [].concat(readings || [])) {
     const snapId = String(reading?.snapId || '');
@@ -1777,8 +1814,11 @@ export async function saveReaderReadings({ store, bucket = null, readings, now =
       continue;
     }
     const pictures = snap.pictures.map((ref) => ({ ref, copies: Array.isArray(byRef.get(ref).copies) ? byRef.get(ref).copies : [] }));
-    const offers = offersFromCopies(pictures, { framed: snap.pictures.some(isFrameRef), ignore: shopWords(snap.shopTitle), presenter: snap.shopStyle === PRESENTER, flyer: snap.shopStyle === FLYER })
+    const ignore = shopWords(snap.shopTitle);
+    const read = offersFromCopies(pictures, { framed: snap.pictures.some(isFrameRef), ignore, presenter: snap.shopStyle === PRESENTER, flyer: snap.shopStyle === FLYER })
       .map((o) => ({ ...o, image: { ref: pictures[o.frame].ref } }));
+    const known = snap.shopStyle === FLYER && knownOffers ? await knownOffers(snap.username) : [];
+    const offers = read.filter((o) => !alreadyInFlyer(o, known, ignore));
     if (!(await store.startSaving(snapId, READER))) {
       results.push({ snapId, status: 'conflict' });
       continue;
@@ -1807,6 +1847,7 @@ export async function saveReaderReadings({ store, bucket = null, readings, now =
       status: 'read',
       offers: saved.added,
       reposted: saved.shown.length - saved.added - saved.rewritten,
+      ...(read.length > offers.length ? { inWebsiteFlyer: read.length - offers.length } : {}),
       ...(snap.reread ? { reread: true, rewritten: saved.rewritten, retired: saved.retired } : {}),
     });
   }

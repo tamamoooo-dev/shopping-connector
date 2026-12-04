@@ -85,6 +85,8 @@ import { luluProvider } from './providers/lulu.js';
 import { danubeProvider } from './providers/danube.js';
 import { tamimiProvider } from './providers/tamimi.js';
 import { nestoProvider } from './providers/nesto.js';
+import { vivaProvider } from './providers/viva.js';
+import { useOwnAssetStore } from './ownAssets.js';
 import { d4dStoreProviders } from './providers/d4dStores.js';
 import { buildMistralPools, createKeyChain, isTerminalMistralLimit, MISTRAL_POOL_DEFINITIONS } from './offers/mistralKeys.js';
 import { PRICE_FALLBACK_DEFAULTS } from './offers/priceFallback.js';
@@ -108,6 +110,8 @@ const registry = Object.fromEntries(
     tamimiProvider,
     nestoProvider,
     ...d4dStoreProviders,
+    // A website flyer read on the PC (2026-12-04): src/pcFlyer.js.
+    vivaProvider,
   ].map((p) => [p.id, p]),
 );
 
@@ -474,6 +478,8 @@ function buildContext(env) {
       : r2Store || kvStore || (() => {
           throw new Error('No object store binding (BROCHURES R2 or BROCHURES_KV).');
         })();
+  // Crops the engine stores itself are read from the bucket (ownAssets.js).
+  useOwnAssetStore(objectStore);
   const metadataStore = createD1MetadataStore(env.DB);
   const collectionStore = createD1CollectionStore(env.DB);
   const pipeline = createPipeline({ objectStore, metadataStore });

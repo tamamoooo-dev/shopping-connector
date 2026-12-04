@@ -49,6 +49,12 @@
 // , and snacks"): then every live offer not sorted yet gets its group from
 // one Haiku look at its picture (shrunk to 512 px) and name, 15 offers a
 // call (rules in src/minimartCategory.js, POST /minimarts/reader/categories).
+//
+// WEBSITE FLYERS (2026-12-04, owner: "Add the viva flyer to the app as a new
+// shop .. cut the flyer into crops and let haiku read it"): last, at most once
+// an hour, flyer.mjs looks at each store whose flyer is a PDF on its own site
+// (VIVA) and reads a flyer it has not read before, page by page (rules in
+// src/pcFlyer.js). `node reader.mjs --flyers` looks now.
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { query } from '@anthropic-ai/claude-agent-sdk';
@@ -56,6 +62,7 @@ import sharp from 'sharp';
 import { loadIngestSecret } from '../local-secrets.mjs';
 import { limitOf, limitedEntry, reportUntil, usableAccount } from '../src/readerLimits.js';
 import { cropOffers } from './crop.mjs';
+import { runFlyers } from './flyer.mjs';
 import { accountChoice, accountEnv, readerAccounts } from './login.mjs';
 import { CATEGORY_PROMPT, categoryLabel, parseCategories } from '../src/minimartCategory.js';
 
@@ -69,6 +76,8 @@ const FLYER_BATCH = 8;
 const LONG_EDGE = 1092;
 const WORKERS = 2;
 const MAX_ROUNDS = process.argv.includes('--once') ? 1 : 10;
+// --flyers: check the website flyers now, not only once an hour.
+const FORCE_FLYERS = process.argv.includes('--flyers');
 const CROP_BATCH = 20;
 const CROP_ROUNDS = process.argv.includes('--once') ? 1 : 3;
 const CATEGORY_BATCH = 15;
@@ -458,6 +467,15 @@ try {
     const stillThen = still && await sameAccount(choice.account);
     for (let i = 0; i < CATEGORY_ROUNDS && stillThen && usable(); i += 1) {
       if (!(await categoryRound())) break;
+    }
+    // A store's own website flyer (VIVA, flyer.mjs): at most once an hour,
+    // and only a flyer not read before.
+    if (stillThen && usable() && await sameAccount(choice.account)) {
+      const flyerErrors = [];
+      await runFlyers({ ask: (content) => ask(content, flyerErrors), engine, log, force: FORCE_FLYERS }).catch((err) => {
+        log({ flyer: { error: String(err?.message || err).slice(0, 200) } });
+      });
+      if (flyerErrors.length) log({ flyer: { errors: flyerErrors.slice(0, 5) } });
     }
     if (!usable()) await reportLimit();
   }

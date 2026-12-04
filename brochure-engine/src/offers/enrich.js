@@ -1,4 +1,5 @@
 import { classifyArchivedProduct } from '../knowledge/classification.js';
+import { readOwnAsset } from '../ownAssets.js';
 import { saleUnitKind, hasAmbiguousSizeOptions } from './saleUnit.js';
 import { observedText } from '../observedText.js';
 import { selectSaleObservation, readSaleObservation } from './saleObservation.js';
@@ -777,6 +778,20 @@ export async function fetchWithTimeout(fetchImpl, url, init = {}, { timeoutMs, l
 
 async function fetchOfferCrop(offer, { fetchImpl = fetch, onCrop = null } = {}) {
   if (!needsEnrichment(offer)) return null;
+  // A crop the engine stores itself (a website flyer read on the PC) is read
+  // from the bucket: a Worker cannot fetch its own URL (ownAssets.js).
+  const own = await readOwnAsset(offer.imageUrl);
+  if (own?.missing) {
+    const err = new Error(`crop fetch 404: ${offer.imageUrl}`);
+    err.stage = 'crop';
+    err.status = 404;
+    throw err;
+  }
+  if (own) {
+    const bytes = own.bytes instanceof ArrayBuffer ? own.bytes : new Uint8Array(own.bytes).slice().buffer;
+    if (onCrop) await onCrop({ offerId: offer.id, cropUrl: offer.imageUrl, contentType: own.contentType, bytes });
+    return { contentType: own.contentType, bytes, base64: toBase64(bytes), cropUrl: offer.imageUrl };
+  }
   let imgRes;
   try {
     imgRes = await fetchWithTimeout(fetchImpl, offer.imageUrl, {}, { timeoutMs: CROP_TIMEOUT_MS, label: 'crop fetch' });

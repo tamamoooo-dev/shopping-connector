@@ -9,6 +9,7 @@ import { marketDate } from '../marketDate.js';
 // POSTs), so brochures (≤ ~43 subrequests) + offers (≤ ~4) fit one child's
 // Free-plan 50-subrequest budget.
 
+import { flyerRefFromPdf } from '../pcFlyer.js';
 import { buildOffer, isUnpriced, offerToRow, pricePendingRow } from './contract.js';
 import { deriveIdentity, recordOfferHistory } from '../priceHistory.js';
 import { detectBrand } from '../browse/brands.js';
@@ -46,9 +47,11 @@ export function offersConfigFor(regionConfig = {}) {
 // Map a held brochure row's sourceUrl to the offers source's flyer id, so an
 // offer can be linked to the exact held edition it came from. The aggregator's
 // leaflet URLs end in "/<flyerId>/<slug>"; anything else simply doesn't link.
+// A flyer PDF read on the PC (pcFlyer.js) is known by its file name.
 function flyerIdFromSourceUrl(sourceUrl) {
   const m = /\/(\d+)\/[a-z0-9-]+(?:\?.*)?$/i.exec(String(sourceUrl || ''));
-  return m ? m[1] : null;
+  if (m) return m[1];
+  return flyerRefFromPdf(sourceUrl);
 }
 
 function decodeJson(obj) {
@@ -137,23 +140,29 @@ export async function ingestOffersForTarget(ctx, provider, region) {
     errors: [],
   };
   const regionConfig = provider.regions[region];
-  const cfg = offersConfigFor(regionConfig);
-  if (!cfg || !ctx.offersSource || !ctx.offerStore) {
+  // A provider with its own offers (a website flyer read on the PC,
+  // collectors/pcFlyer.js) never asks D4D; every other one is addressed in
+  // D4D's offers source.
+  const own = provider.offersSource || null;
+  const cfg = own ? null : offersConfigFor(regionConfig);
+  if ((!own && (!cfg || !ctx.offersSource)) || !ctx.offerStore) {
     line.skipped = true;
     return line;
   }
 
   try {
-    const raws = await ctx.offersSource.listOffers(cfg.company, {
-      city: cfg.city,
-      storePageSlug: cfg.storePageSlug,
-    });
+    const raws = own
+      ? await own.listOffers({ store: provider.id, region, regionConfig, objectStore: ctx.objectStore })
+      : await ctx.offersSource.listOffers(cfg.company, {
+        city: cfg.city,
+        storePageSlug: cfg.storePageSlug,
+      });
     line.fetched = raws.length;
 
     const navigationByFlyer = await localNavigationByFlyer(ctx, provider.id, region);
 
     const detectedAt = new Date().toISOString();
-    const built = { store: provider.id, region, source: ctx.offersSource.name, detectedAt };
+    const built = { store: provider.id, region, source: (own || ctx.offersSource).name, detectedAt };
     const offers = [];
     const unpriced = []; // [{ raw, row }] — the vision price fallback's intake
     for (const raw of raws) {

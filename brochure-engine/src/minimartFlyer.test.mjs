@@ -18,6 +18,7 @@ import {
   runMinimartTick,
   claimForReader,
   saveReaderReadings,
+  retireFlyerDuplicates,
   PICTURE_PROMPT,
   READER_WAIT_MS,
   MAX_FRAMES_PER_VIDEO,
@@ -257,15 +258,34 @@ try {
       copies: [copy(['4 - 5 Dec 2026', 'Dairy & Frozens'], byRef[p.ref] || []), copy([], [...(byRef[p.ref] || [])].reverse())],
     })),
   };
-  const results = await saveReaderReadings({ store, bucket, now, readings: [reading] });
-  assert.deepEqual(results.map((r) => [r.status, r.offers]), [['read', 4]]);
-  const live = await store.liveOffers(now().toISOString());
+  // The griller is already in VIVA's website flyer (pcFlyer.js): not saved
+  // again. Another price or another product is.
+  const asked = [];
+  const knownOffers = async (username) => {
+    asked.push(username);
+    return [
+      { name: 'Sadia Frozen Chicken Griller 900g', names: ['ساديا دجاج كامل مجمد ٩٠٠ غ'], price: 9.99, count: 1 },
+      { name: 'Mersin Grill Cheese 250g', names: [], price: 6.99, count: 1 },
+      { name: 'Lemon 1kg', names: [], price: 4.99, count: 1 },
+    ];
+  };
+  const results = await saveReaderReadings({ store, bucket, now, readings: [reading], knownOffers });
+  assert.deepEqual(asked, ['myvivasaudi']);
+  assert.deepEqual(results.map((r) => [r.status, r.offers, r.inWebsiteFlyer]), [['read', 3, 1]]);
+  let live = await store.liveOffers(now().toISOString());
   assert.deepEqual(live.map((x) => [x.shownName, x.price, x.count, x.wasPrice]).sort((a, b) => a[0].localeCompare(b[0])), [
     ['Mersin Grill Cheese 250g', 4.99, 1, 9.99],
     ['Milba Akawi Cheese 180g/ Mozzarella 250g', 10, 2, 19.98],
     ['Milba Kashkaval Cheese 250g', 10, 2, 23.98],
-    ['Sadia Frozen Chicken Griller 900g', 9.99, 1, 17.99],
   ]);
+  // A website flyer published later retires the same deal saved before it.
+  assert.equal(await retireFlyerDuplicates({ store, username: 'myvivasaudi', now: now(), known: [
+    { name: 'Mersin Grill Cheese 250g', names: [], price: 4.99, count: 1 },
+    { name: 'Milba Kashkaval Cheese 250g', names: [], price: 10, count: 1 }, // another count
+  ] }), 1);
+  live = await store.liveOffers(now().toISOString());
+  assert.deepEqual(live.map((x) => x.shownName).sort(), ['Milba Akawi Cheese 180g/ Mozzarella 250g', 'Milba Kashkaval Cheese 250g']);
+  assert.equal(await retireFlyerDuplicates({ store, username: 'myvivasaudi', now: now(), known: [] }), 0);
   // Each offer keeps the page it was read from (a frame of that page).
   assert.ok(live.every((x) => /^minimarts\/myvivasaudi\/sp-flyer-f\d+\.jpg$/.test(x.imageKey)));
   // They end with the flyer's last day (5 Dec, midnight in Riyadh), not a week after the posting.

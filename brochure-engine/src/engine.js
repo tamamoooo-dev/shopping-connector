@@ -17,6 +17,7 @@ import { marketDate } from './marketDate.js';
 import { rowToDoc } from './contract.js';
 import { getQueryPricesDoc, getLowestDoc, recordOfferHistory, deriveIdentity } from './priceHistory.js';
 import { ingestOffers } from './offers/ingest.js';
+import { finishPcFlyer, pcFlyerStatus, pcFlyerTarget, savePcFlyerPage } from './pcFlyerReader.js';
 import { rowToOffer, offerRelevance, queryTokens, relevanceScore } from './offers/contract.js';
 import { drainEnrichment, drainOcrEnrichment, applyEnrichment, DEFAULT_MODEL } from './offers/enrich.js';
 import { drainVisionVerification } from './offers/visionVerification.js';
@@ -75,8 +76,9 @@ import {
 } from './collectors/d4dResumable.js';
 import {
   fetchProfile, resolveShopLink, shopSnaps, MAX_SHOPS, BATCH_READ_PROMPT, READER_MAX_PICTURES,
-  claimForReader, saveReaderReadings, queueReread, setReaderLimit, ownerShopName,
+  claimForReader, saveReaderReadings, queueReread, setReaderLimit, ownerShopName, retireFlyerDuplicates,
 } from './minimarts.js';
+import { websiteFlyerOffersOfShop } from './collectors/pcFlyer.js';
 import { PRESENTER, cropKeyFor, shopStyle } from './minimartCrop.js';
 import { archiveDoc } from './storage/offerArchive.js';
 import { valueLinesDoc } from './offers/valueLines.js';
@@ -114,13 +116,17 @@ const CORS = {
 // (live-shopping-assistant/src/brochure.js). Mini marts pictures have their own
 // route (/minimarts/image). Everything else in the bucket stays private:
 // backups/d1/ (every D1 table), ops-archive/, price-archive/, brochure-data/,
-// vision-verification/, ops/, cache/, brochures/_resume/, and each brochure's
-// hotspots.json (served as /brochures/hotspots). Each path part must start
+// vision-verification/, ops/, cache/, brochures/_resume/, each brochure's
+// hotspots.json (served as /brochures/hotspots), and a PC-read flyer's
+// package and pages under flyers/pc/ (its stored brochure serves the pages). Each path part must start
 // with a letter or digit, so `..` and `_resume` never match.
 const PUBLIC_ASSET_KEY =
   /^brochures\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/){3}(?:meta\.json|original\.pdf|page\d+\.(?:webp|jpg|jpeg|png|img))$/;
+// …and an offer crop of a website flyer read on the PC (pcFlyer.js): the
+// offer's picture in the app and the crop Vision reads.
+const PUBLIC_FLYER_CROP_KEY = /^flyers\/pc\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/){3}crops\/p\d{2}-\d{2}\.jpg$/;
 export function isPublicAssetKey(key) {
-  return typeof key === 'string' && PUBLIC_ASSET_KEY.test(key);
+  return typeof key === 'string' && (PUBLIC_ASSET_KEY.test(key) || PUBLIC_FLYER_CROP_KEY.test(key));
 }
 
 // What earlier invocations learned about each key: the newest audit rows that
@@ -237,7 +243,9 @@ async function collectBestFirst(ctx, provider, region) {
   const failures = [];
   for (const strategy of provider.strategies) {
     try {
-      const candidates = await strategy.collect({ store: provider.id, region, regionConfig, findHeld, readHeldPages });
+      const candidates = await strategy.collect({
+        store: provider.id, region, regionConfig, findHeld, readHeldPages, objectStore: ctx.objectStore,
+      });
       if (candidates && candidates.length) return { collector: strategy.name, candidates };
       failures.push(`${strategy.name}: no brochure`);
     } catch (err) {
@@ -631,6 +639,82 @@ export async function handleRequest(request, ctx) {
     return json({ error: 'Not found.' }, 404);
   }
 
+  // A store's own website flyer, read on the PC (pcFlyer.js, 2026-12-04,
+  // VIVA): the PC asks whether a flyer is read, posts its pages one by one,
+  // then "done"; the engine then ingests that store at once (the brochure with
+  // its tap boxes, and one offer per crop). Guarded by the ingest secret.
+  if (path.startsWith('/flyers/reader/')) {
+    if (!ctx.ingestSecret || request.headers.get('X-Ingest-Secret') !== ctx.ingestSecret) {
+      return json({ error: 'Forbidden' }, 403);
+    }
+    if (!ctx.objectStore) return json({ error: 'Storage unavailable.' }, 503);
+    if (path === '/flyers/reader/status' && request.method === 'GET') {
+      const target = pcFlyerTarget(ctx.registry, {
+        store: url.searchParams.get('store'),
+        region: url.searchParams.get('region') || 'central',
+        flyer: url.searchParams.get('flyer'),
+      });
+      if (target.error) return json({ error: target.error }, 400);
+      return json(await pcFlyerStatus(ctx.objectStore, target));
+    }
+    if ((path === '/flyers/reader/page' || path === '/flyers/reader/done') && request.method === 'POST') {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: 'Body must be JSON.' }, 400);
+      }
+      const target = pcFlyerTarget(ctx.registry, { store: body?.store, region: body?.region || 'central', flyer: body?.flyer });
+      if (target.error) return json({ error: target.error }, 400);
+      if (path === '/flyers/reader/page') {
+        const out = await savePcFlyerPage(ctx.objectStore, target, body);
+        return json(out, out.error ? 400 : 200);
+      }
+      const t0 = Date.now();
+      const out = await finishPcFlyer(ctx.objectStore, target, body);
+      if (out.error) return json(out, 409);
+      const brochures = await ingestAll(ctx, { store: target.store });
+      const offers = ctx.offerStore ? await ingestOffers(ctx, { store: target.store }) : null;
+      if (offers) await markBrowseChanged(ctx);
+      // The same offers saved earlier from the shop's Snapchat are retired:
+      // they are in the store's flyer now (minimarts.js alreadyInFlyer).
+      let retiredFromMinimarts = 0;
+      const shops = target.store && ctx.minimartStore
+        ? (ctx.registry[target.store].regions[target.region].pcFlyer.minimartShops || []) : [];
+      for (const username of shops) {
+        const knownHere = await websiteFlyerOffersOfShop(ctx.registry, ctx.objectStore, username);
+        retiredFromMinimarts += await retireFlyerDuplicates({ store: ctx.minimartStore, username, known: knownHere })
+          .catch(() => 0);
+      }
+      const line = offers?.targets?.find((t) => t.region === target.region) || null;
+      const errors = [...brochures.targets.flatMap((t) => t.errors || []), ...(line?.errors || [])];
+      await ctx.opsStore?.record({
+        ts: new Date(t0).toISOString(),
+        action: 'reader:flyer',
+        origin: 'pc',
+        store: target.store,
+        stores: 1,
+        ok: errors.length === 0,
+        detected: brochures.totals.detected,
+        new: brochures.totals.new,
+        deduped: brochures.totals.deduped,
+        failed: brochures.totals.failed,
+        offers: line ? line.stored : null,
+        elapsed_ms: Date.now() - t0,
+        error: errors[0] || null,
+        detail: { flyer: target.flyerRef, package: out.package },
+      }).catch(() => {});
+      return json({
+        ...out,
+        brochures: brochures.totals,
+        offers: line && { stored: line.stored, linked: line.linked, unbacked: line.unbacked, dropped: line.dropped },
+        retiredFromMinimarts,
+        errors,
+      });
+    }
+    return json({ error: 'Not found.' }, 404);
+  }
+
   // The PC reader (pc-reader/: Claude Haiku 5.5 on the owner's PC, through
   // the Agent SDK): it claims prepared snaps and posts its two copies of every
   // picture back; the engine turns them into offers (minimarts.js). Guarded by
@@ -669,7 +753,16 @@ export async function handleRequest(request, ctx) {
       }
       if (!Array.isArray(body?.snaps)) return json({ error: "Missing 'snaps'." }, 400);
       const started = new Date();
-      const results = await saveReaderReadings({ store, bucket: ctx.storageBucket, readings: body.snaps });
+      // A shop whose flyer is also read from its own site (VIVA): an offer
+      // already there is not saved again (minimarts.js alreadyInFlyer).
+      const known = new Map();
+      const knownOffers = (username) => {
+        if (!known.has(username)) {
+          known.set(username, websiteFlyerOffersOfShop(ctx.registry, ctx.objectStore, username).catch(() => []));
+        }
+        return known.get(username);
+      };
+      const results = await saveReaderReadings({ store, bucket: ctx.storageBucket, readings: body.snaps, knownOffers });
       const read = results.filter((r) => r.status === 'read');
       const run = {
         ...(body.run && typeof body.run === 'object' ? body.run : {}),
@@ -1877,7 +1970,8 @@ export async function handleRequest(request, ctx) {
       !resumableTarget &&
       mode !== 'brochures' &&
       ctx.offerStore &&
-      ctx.offersSource &&
+      // D4D's offers source, or the store's own (a website flyer read on the PC).
+      (ctx.offersSource || (store && ctx.registry[store].offersSource)) &&
       url.searchParams.get('offers') !== '0'
     ) {
       report.offers = await ingestOffers(ctx, { store });
