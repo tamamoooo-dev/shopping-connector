@@ -174,6 +174,11 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
     { key: 'no', verdict: VERDICT.REJECT, value: 4 },
   ];
   eq(endedAlerts(open, now, 4.5), ['e1', 'e2', 'e5', 'e6'], 'alerts end when gone, above, missed twice or rejected');
+  // The owner lowers the target from 5.4 to 4.5: an alert raised at 4.75
+  // under 5.4 is still on while the offer is; it ends when the offer passes 5.4.
+  const raised = [{ id: 'r1', kind: 'lower', listingKey: 'lulu', targetEach: 5.4 }];
+  eq(endedAlerts(raised, [{ key: 'lulu', verdict: VERDICT.MATCH, value: 4.75 }], 4.5), [], 'a target change does not end an offer that is still there');
+  eq(endedAlerts(raised, [{ key: 'lulu', verdict: VERDICT.MATCH, value: 5.6 }], 4.5), ['r1'], 'it ends above the target it was raised under');
 }
 
 // --- 4. one watch's life on the memory store -----------------------------------------

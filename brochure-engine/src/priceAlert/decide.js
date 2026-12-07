@@ -152,7 +152,10 @@ export function endedAlerts(openAlerts, rows, target) {
     if (!row) { ended.push(a.id); continue; }
     if (row.current === false && row.missingRounds >= GONE_AFTER_MISSED) { ended.push(a.id); continue; }
     if (row.verdict === VERDICT.REJECT || row.inStock === false) { ended.push(a.id); continue; }
-    const line = a.kind === 'close' ? Infinity : target + EPS;
+    // Against the target the alert was raised under: a new target is a new
+    // question, and never ends an offer that is still there at its price.
+    const own = Number(a.targetEach) > 0 ? Number(a.targetEach) : target;
+    const line = a.kind === 'close' ? Infinity : own + EPS;
     if (Number.isFinite(row.value) && row.value > line && a.kind !== 'close') ended.push(a.id);
   }
   return ended;

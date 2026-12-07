@@ -339,7 +339,11 @@ export function createD1PriceAlertStore(db) {
           FROM price_alert_runs ORDER BY updated_at DESC LIMIT ?`, limit);
     },
     async pruneRuns(beforeIso) {
-      await run(`DELETE FROM price_alert_runs WHERE scheduled_at < ? AND status IN ('completed','incomplete')`, beforeIso);
+      await db.batch([
+        db.prepare(`DELETE FROM price_alert_runs WHERE scheduled_at < ? AND status IN ('completed','incomplete')`).bind(beforeIso),
+        // Link codes live ten minutes; used or not, they go with the old rounds.
+        db.prepare('DELETE FROM price_alert_links WHERE expires_at < ?').bind(beforeIso),
+      ]);
     },
 
     // --- meta
