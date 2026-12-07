@@ -25,8 +25,6 @@ import { handleRegistryCandidateDebug } from './registry/debug.js';
 import {
   runFanOut,
   createServiceBindingDispatcher,
-  createWatchRunDispatcher,
-  createWatchIndexDispatcher,
   runEnrichDrain,
   runDrainLanes,
   createEnrichDispatcher,
@@ -55,7 +53,6 @@ import { createD1OfferStore } from './storage/offerStore.js';
 import { createD1BrowseStore } from './storage/browseStore.js';
 import { createD1WatchStore } from './storage/watchStore.js';
 import { createD1WatchListingStore } from './storage/watchListingStore.js';
-import { claimDueIndexes } from './watchIndex.js';
 import { createD1WatchRunStore } from './storage/watchRunStore.js';
 import { createD1OpsStore } from './storage/opsStore.js';
 import { createD1EnrichStore } from './storage/enrichStore.js';
@@ -70,7 +67,8 @@ import { runMinimartTick, createSnapAsker, readerCutoffs } from './minimarts.js'
 import { readClaudeAccount } from './readerAccount.js';
 import { builtArabicNamesEnabled } from './lexicon/arabicRollout.js';
 import { createNtfyNotifier, ntfyPushDisabled } from './monitor.js';
-import { claimScheduledWatchRuns } from './watchSchedule.js';
+import { createD1PriceAlertStore, createEnrichmentFeed } from './priceAlert/store.js';
+import { createSelfDispatcher, minuteTick as priceAlertMinuteTick } from './priceAlert/schedule.js';
 import { runMaintenance } from './registry/lifecycle.js';
 import { createPipeline } from './pipeline.js';
 import { createServiceBindingSearchClient } from './searchClient.js';
@@ -612,6 +610,11 @@ function buildContext(env) {
     registryStore,
     // Mini marts (minimarts.js): shops' public Snapchat stories.
     minimartStore: env.DB ? createMinimartStore(env.DB) : null,
+    // Price Alert v5 (priceAlert/, PRICE-ALERT.md): its own tables, the flyer
+    // pass's enrichment feed, and the optional Web Push key.
+    priceAlertStore: env.DB ? createD1PriceAlertStore(env.DB) : null,
+    enrichmentFeed: env.DB ? createEnrichmentFeed(env.DB) : null,
+    priceAlertEnv: { VAPID_PRIVATE_JWK: env.VAPID_PRIVATE_JWK || null },
     self: env.SELF,
     crons: CRONS,
   };
@@ -705,73 +708,23 @@ const worker = {
     // its job runs. Otherwise armed Recovery drains through fresh SELF children.
     // Both paths hold their own D1 lease so cron fires cannot overlap.
     if (event.cron === CRON_TRIGGERS.minute) {
-      // Price monitoring shares this minute trigger but has an independent
-      // durable D1 queue. At 07:00/19:00 Riyadh a round is created once; failed
-      // retrievals become due again one minute later, while completed results
-      // stay frozen until the following slot.
+      // Price Alert v5 (priceAlert/schedule.js, PRICE-ALERT.md §8): the
+      // 07:00/19:00 Riyadh rounds (durable rows, ≤3 SELF children a minute,
+      // failed stores retried a minute later), index and flyer passes (≤2 SELF
+      // children), and the flyer pass over offers Vision served since the
+      // last tick. Each job holds its own D1 lease. Value Watch v4 no longer
+      // runs: two alert systems never run side by side.
       if (!event.backgroundStage) ctx.waitUntil(
         (async () => {
           const context = buildContext(env);
-          const claimed = await claimScheduledWatchRuns(context, {
-            nowMs: event.scheduledTime || Date.now(),
-          });
-          if (!claimed.runs.length) return;
-          const dispatch = createWatchRunDispatcher({
-            self: env.SELF,
-            ingestSecret: env.INGEST_SECRET,
-          });
-          let result;
-          try {
-            result = await dispatch(claimed.runs.map((run) => run.id));
-          } catch (err) {
-            // If the SELF child itself was unreachable, release the durable
-            // claims onto the same +60-second retry cadence. CAS lease tokens
-            // make this harmless if the child actually completed first.
-            await Promise.all(claimed.runs.map((run) => context.watchRunStore.finish(
-              run.id,
-              run.leaseToken,
-              { resolution: 'provider-error', notes: [`dispatch: ${err?.message || String(err)}`] },
-              { retryable: true, nowMs: event.scheduledTime || Date.now() },
-            )));
-            throw err;
+          if (!context.priceAlertStore) return;
+          const dispatch = createSelfDispatcher({ self: env.SELF, ingestSecret: env.INGEST_SECRET });
+          const report = await priceAlertMinuteTick(context, { nowMs: event.scheduledTime || Date.now(), dispatch });
+          if (report.runs || report.passes?.length || report.flyers?.due?.length || report.runError || report.flyerError) {
+            console.log('brochure-engine price alerts', JSON.stringify(report));
           }
-          console.log('brochure-engine scheduled watch round', JSON.stringify({
-            slot: claimed.slot.key,
-            created: claimed.created,
-            claimed: claimed.runs.length,
-            completed: result.completed,
-            retrying: result.retrying,
-            alerted: result.alerted,
-          }));
         })().catch((err) => {
-          console.error('brochure-engine watch round dispatch', err?.message || String(err));
-        }),
-      );
-      // Value Watch background index: a new watch is indexed on the first
-      // tick after it is created, then weekly; a failed pass is due again in
-      // three minutes. Claims are D1 leases, so overlapping ticks never run
-      // the same watch twice.
-      if (!event.backgroundStage) ctx.waitUntil(
-        (async () => {
-          const context = buildContext(env);
-          const ids = await claimDueIndexes(context, {
-            now: new Date(event.scheduledTime || Date.now()),
-            limit: 2,
-          });
-          if (!ids.length) return;
-          const dispatch = createWatchIndexDispatcher({
-            self: env.SELF,
-            ingestSecret: env.INGEST_SECRET,
-          });
-          const results = await Promise.allSettled(ids.map((id) => dispatch(id)));
-          console.log('brochure-engine watch index', JSON.stringify(results.map((r, i) => ({
-            id: ids[i],
-            ok: r.status === 'fulfilled',
-            status: r.value?.lines?.[0]?.status ?? null,
-            error: r.status === 'rejected' ? String(r.reason?.message || r.reason).slice(0, 160) : null,
-          }))));
-        })().catch((err) => {
-          console.error('brochure-engine watch index dispatch', err?.message || String(err));
+          console.error('brochure-engine price alerts tick', err?.message || String(err));
         }),
       );
       // Vision price fallback: `lanes` parallel SELF children per minute, on

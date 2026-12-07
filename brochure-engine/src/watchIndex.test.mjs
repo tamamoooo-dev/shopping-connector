@@ -268,56 +268,14 @@ const sameLine = (listing) => {
   eq(view.listings.find((l) => l.listingId === asin)?.verdict, 'match', 'the ASIN itself stays tracked');
 }
 
-// --- 7. The HTTP surface: create → index → listings → the owner's answers ---------
+// --- 7. The v4 HTTP surface is retired (2026-12-07, PRICE-ALERT.md) ---------------
 
 {
-  const BASE = 'https://engine.test';
-  const P = 'profile-value-http';
-  const call = (ctx, method, path, body, headers = {}) => handleRequest(new Request(`${BASE}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: body ? JSON.stringify(body) : undefined,
-  }), ctx);
-  const m = market(tendrinaCatalog());
-  const ctx = {
-    watchStore: createMemoryWatchStore(),
-    watchListingStore: createMemoryWatchListingStore(),
-    searchClient: m.client,
-    watchJudge: scriptedJudge(sameLine),
-    ingestSecret: 'secret-1',
-  };
-  const created = await call(ctx, 'POST', '/watches', {
-    profileId: P, kind: 'product', provider: 'danube', productId: '2674', query: 'تندرينا تونة',
-    label: 'تونة تندرينا في زيت دوار الشمس', targetPrice: 6,
-    listing: {
-      id: 2674, provider: 'danube', name: 'تونة تندرينا في زيت دوار الشمس', size: '80 غرام',
-      fullName: 'قودي تونة تندرينا في زيت دوار الشمس 80غرام', fullNameEn: 'Goody Tenderina Tuna in Sunflower Oil 80g',
-      brand: 'قودي', brandEn: 'Goody',
-    },
-  });
-  eq(created.status, 201, 'POST /watches creates a Value Watch');
-  const id = (await created.json()).watch.id;
-  const list = await (await call(ctx, 'GET', `/watches?profile=${P}`)).json();
-  const row = list.watches.find((w) => w.id === id);
-  eq([row.watchTrack, row.indexState, row.value.itemLabel, row.value.targetValue], ['indexed_value', 'pending', '80 g', 6],
-    'the list carries the value contract and a pending index');
-  eq((await call(ctx, 'POST', `/watches/index?ids=${id}`)).status, 403, 'the index route is guarded');
-  const indexed = await (await call(ctx, 'POST', `/watches/index?ids=${id}`, null, { 'X-Ingest-Secret': 'secret-1' })).json();
-  ok(indexed.lines[0].alerted, 'the guarded index pass runs and alerts');
-  const view = await (await call(ctx, 'GET', `/watches/listings?profile=${P}&id=${id}`)).json();
-  ok(view.listings.length >= 4 && view.reference.item.value === 80, 'GET /watches/listings shows the index');
-  eq((await call(ctx, 'GET', `/watches/listings?profile=other&id=${id}`)).status, 404, 'another profile sees nothing');
-  const rejected = await (await call(ctx, 'PATCH', `/watches/listings?profile=${P}&id=${id}`,
-    { store: 'panda', listingId: '21028', verdict: 'reject' })).json();
-  eq(rejected.listings.find((l) => l.listingId === '21028').verdictBy, 'user', 'the owner rejects a listing');
-  eq((await ctx.watchStore.get(id)).indexState, 'pending', 'and the index runs again');
-  await call(ctx, 'POST', `/watches/index?ids=${id}`, null, { 'X-Ingest-Secret': 'secret-1' });
-  const again = await (await call(ctx, 'GET', `/watches/listings?profile=${P}&id=${id}`)).json();
-  eq(again.listings.find((l) => l.listingId === '21028').verdict, 'reject', 'the checker never overrides the owner');
-  eq((await call(ctx, 'POST', `/watches/refresh?profile=${P}&id=${id}`)).status, 409,
-    'Refresh right after an index pass is refused (10-minute floor)');
-  eq((await call(ctx, 'PATCH', `/watches/listings?profile=${P}&id=${id}`, { item: { value: -1, unit: 'g' } })).status, 400,
-    'a nonsense size choice is refused');
+  const call = (method, path) => handleRequest(new Request(`https://engine.test${path}`, { method }), {});
+  for (const [method, path] of [['GET', '/watches?profile=p-12345678'], ['POST', '/watches'], ['PATCH', '/watches/listings'],
+    ['POST', '/watches/refresh'], ['POST', '/watches/index?ids=w'], ['GET', '/alerts?profile=p-12345678'], ['POST', '/alerts/seen']]) {
+    eq((await call(method, path)).status, 410, `${method} ${path} answers 410: Price Alert v5 replaced it`);
+  }
 }
 
 // --- 7. Barcodes, pack sizes, stock and blank pages -------------------------------
@@ -626,41 +584,11 @@ const sameLine = (listing) => {
   ok(both.lulu.at && both.carrefour.at, 'each store keeps its own last check');
 }
 
-// --- 14. The browser-check HTTP surface ------------------------------------------------
+// --- 14. The browser-check hand-off page (kept; the calls it forwards go to v5) ------
 
 {
   const BASE = 'https://engine.test';
-  const P = 'profile-value-1';
-  const s = await setup({
-    provider: 'danube', productId: '2674', query: 'تندرينا تونة',
-    label: 'تندرينا تونة قطع خفيفة بزيت دوار الشمس 80 جرام', targetPrice: 3.5,
-  }, tendrinaCatalog(), sameLine);
-  await indexDueWatches(s.ctx, { ids: [s.watch.id], now: new Date() });
-  const call = (method, path, body) => handleRequest(new Request(`${BASE}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body == null ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)),
-  }), s.ctx);
-  const plan = await (await call('GET', `/watches/observe?profile=${P}`)).json();
-  eq(plan.stores, ['lulu', 'carrefour'], 'GET /watches/observe names the stores a browser may check');
-  const entry = plan.watches.find((w) => w.id === s.watch.id);
-  ok(entry && entry.queries.length >= 1 && entry.item?.value === 80, '… and each watch with its search wording and size');
-  eq((await call('GET', '/watches/observe')).status, 400, 'the plan needs a profile');
-  const path = `/watches/observe?profile=${P}&id=${s.watch.id}`;
-  eq((await call('POST', `/watches/observe?profile=other&id=${s.watch.id}`, { store: 'lulu', listings: [] })).status, 404,
-    'another profile cannot post to the watch');
-  eq((await call('POST', path, 'not json')).status, 400, 'a body that is not JSON is refused');
-  eq((await call('POST', path, { store: 'othaim', listings: [] })).status, 400, 'an unknown store is refused');
-  eq((await call('POST', path, { store: 'lulu', listings: new Array(301).fill({}) })).status, 400, 'at most 300 listings');
-  const res = await call('POST', path, {
-    store: 'lulu', complete: true,
-    listings: [{ id: '807168', name: 'تندرينا تونة قطع خفيفة بزيت دوار الشمس 80 جرام', price: 3.2, size: '80 g' }],
-  });
-  eq(res.status, 200, 'POST /watches/observe runs the check');
-  const out = await res.json();
-  eq([out.store, out.kept, out.alerted, out.price], ['lulu', 1, true, 3.2], '… and answers with the outcome');
-  ok(out.value?.browser?.lulu?.matched === 1, '… with the watch summary');
-
+  const call = (method, path) => handleRequest(new Request(`${BASE}${path}`, { method }), {});
   // The hand-off window a Lulu tab opens (Lulu's page policy blocks posting).
   const relay = await call('GET', '/watches/observe/relay');
   eq([relay.status, relay.headers.get('content-type')], [200, 'text/html; charset=utf-8'], 'the hand-off page is served');

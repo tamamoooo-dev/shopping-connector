@@ -71,15 +71,11 @@ assert.equal(
   `${SUPER_SEARCH_URL}#/search?q=Chicken+Breast+Sadia&product=pr_sadia1`,
 );
 
-const watchStore = createMemoryWatchStore();
-await watchStore.create(watch);
+// The v4 list route is retired (2026-12-07): Price Alert v5 replaced it.
 const response = await handleRequest(
   new Request(`https://engine.test/watches?profile=${PROFILE}`),
-  { watchStore, registryStore },
+  { watchStore: createMemoryWatchStore(), registryStore },
 );
-const body = await response.json();
-assert.equal(response.status, 200);
-assert.equal(body.watches[0].searchIdentity.family, 'Chicken');
-assert.equal((await watchStore.get(watch.id)).searchIdentity, undefined);
+assert.equal(response.status, 410);
 
-console.log('watchSearchIdentity.test: 8 passed, 0 failed');
+console.log('watchSearchIdentity.test: 6 passed, 0 failed');

@@ -1,5 +1,7 @@
 # Price Watch
 
+> **SUPERSEDED 2026-12-07 by PRICE-ALERT.md (Price Alert v5).** Kept as history only; nothing here describes live behaviour.
+
 Permanent technical reference. Part A is the current default, the **Value
 Watch** (v4, 2026-11-03). Part B is the product-anchored design of 2026-07-29,
 kept as written; the explicit `amazon_exact` and `market_general` tracks still

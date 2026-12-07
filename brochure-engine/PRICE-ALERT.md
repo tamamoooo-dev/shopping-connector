@@ -1,0 +1,414 @@
+# Price Alert (v5)
+
+The single source of truth for price alerts. It replaces PRICE-WATCH.md (Value
+Watch v4 and the July product-anchored design), which is kept as history only.
+The audit behind this design is `Desktop/claude/PRICE-ALERT-AUDIT-2026-12-07.md`.
+
+Last validated: 2026-12-07
+
+## 1. The promise
+
+The owner picks one product they buy. The engine then keeps one question
+answered: **"where is this exact product cheapest per item right now, and is
+that at or below my target?"** When the answer becomes yes, the owner is told
+once, and the alert shows whether the deal is still on.
+
+- **This exact product:** the same brand, line, type, variant and size per item,
+  in any pack (one can, 4 cans, 12 cans), at any store, online or in this week's
+  flyers.
+- **Per item:** 12 × 1 L at 50.00 (4.17 a litre) beats 1 L at 5.00.
+- **Never a false alert:**
+  - a wrong size or a wrong product never alerts;
+  - a price the engine cannot tie to a size never alerts;
+  - an assortment price ("full fat / low fat / skimmed") is never a match.
+- **Never a lost deal in silence:** a listing that might be the product and
+  would be a deal is shown to the owner as a **question** ("Is this your
+  product? 12 × 1 L for 47.99 at Carrefour = 4.00 a litre"). It is never quietly
+  parked.
+
+## 2. Words
+
+| Word | Meaning |
+|---|---|
+| **watch** | one product + one target per item, owned by one profile |
+| **listing** | one thing a store sells: an online product page, a flyer offer, a Mini mart offer, or a browser-check row |
+| **listing key** | the listing's stable identity (§5.1); verdicts are kept by it |
+| **item** | one unit of the product (one 1 L carton, one 80 g can, one roll) |
+| **value** | price per item, in SAR |
+| **deal** | a matched listing whose value is at or below the target |
+| **question** | a listing the engine is unsure about that would be a deal if it is the product |
+| **round** | the 07:00 / 19:00 Riyadh check of every watch |
+
+## 3. What a watch is
+
+- **Product:** taken from the listing the owner picked. Stored as
+  `product_json` and fixed for the life of the watch:
+  - names (Arabic, English), brand `{id, ar, en}`;
+  - the item size `{value, unit}` and the pack it was sold in;
+  - barcodes, the store and listing id it came from, link, image;
+  - up to 4 search phrases.
+- **Target:** SAR **per item** (`target_each`). The dialog shows it both ways
+  ("4.17 a litre = 50.00 for 12") and refuses a target at or above today's best
+  value (§7.4).
+- **Status:** `active` or `paused`. A paused watch is skipped by rounds and
+  keeps everything.
+- **Search extra (optional):** an extra phrase that only widens the search and
+  never changes the product.
+- **Limits:** 24 per profile, 90 in total (unchanged).
+- **Duplicates:** creating a watch for a product the profile already watches
+  (same anchor listing, or same brand + item size + an agreement match, §5.3)
+  is refused. The dialog offers "change its target" instead.
+
+## 4. Where listings come from
+
+| Source | How | When | Cost |
+|---|---|---|---|
+| Online stores: Panda, Tamimi, Danube, Ninja, Amazon, Noon, **HungerStation** | the connector's search, ≤4 phrases, 50 results each, wide | index pass + each round | ≤28 connector calls a watch |
+| **Lulu** online | not called: Lulu blocks Workers (403). Shown as "blocked" and never worked around | — | 0 |
+| **Flyers** (D4D, VIVA PC flyers, all `source_type = 'images'`) | `offerStore.search` with the same phrases, current offers only; an offer counts only after Vision has read it (`offer.enriched`) | index pass, each round, and the **flyer pass** (§8.2) | D1 only |
+| **Mini marts** (Snapchat shop offers) | live `minimart_offers`, filtered in memory by the phrases' words | index pass, each round | 1 D1 read |
+| **Browser checks** (Lulu, Carrefour) | the owner's Chrome, only when the owner asks (skill `browser-price-check` → `POST /watches/observe`, kept) | on request only | 0 |
+
+A store answers `ok`, `partial`, `failed` or `blocked`. Only an `ok` answer can
+tell that a listing is gone.
+
+## 5. Identity: is this listing the product?
+
+### 5.1 The listing key
+A verdict belongs to the **listing key**, not the shop's id, so flyer re-renders,
+site moves and duplicate flyer tiles reuse one verdict:
+
+- **Online:** `on:<store>:<barcode>` when the listing has a barcode, else
+  `on:<store>:<shop id>`.
+- **Flyer:** `fl:<store>:<normalized name>:<item size>x<pack>:<price>`. The
+  price is part of the key, so another price is a new listing; the verdict
+  carries over by name (rung 9).
+- **Mini mart:** `mm:<shop>:<normalized name>:<size>:<price>`.
+- **Browser:** `br:<store>:<shop id>`.
+
+### 5.2 The ladder (first rung that answers wins)
+1. **Owner:** the owner said "this is it" or "not this". Final, and carried to
+   every listing with the same key, or the same store + normalized name +
+   item size.
+2. **Anchor:** the listing the watch was created from → match.
+3. **Other product:** the listing shares no product word with the reference
+   (UNO card game vs kitchen towel, Arduino UNO board) → reject. This rung runs
+   **before** the assortment hold, so junk never becomes a question.
+4. **Size:** item size differs by more than 6% → reject (80 g vs 185 g).
+5. **Barcode:** shares a barcode with the reference, the anchor or an
+   owner-confirmed listing → match. A barcode only ever proves; it never
+   disproves.
+6. **Conflict:** a stated attribute differs: brand, bundle, fat, freshness,
+   dairy, medium, oil, flavour → reject.
+7. **Assortment:** a "/", "or", "assorted" or "selected" price of the same brand
+   and type → **unsure** (never a match).
+8. **Agreement (new, deterministic):** match only when all hold:
+   - same resolved brand id;
+   - the same item size;
+   - every attribute group the reference states is stated equally by the listing;
+   - the listing's remaining words are all words of the reference, after
+     dropping the brand, sizes, pack words and stop words, and folding
+     synonyms (منزوع/خالي الدسم = skimmed).
+
+   It ships only with 0 false matches on the benchmark.
+9. **Kept verdict:** the same listing key, or the same store + normalized name +
+   size, was decided before → reuse it.
+10. **Judge:** `ministral-14b-2512`, two votes, batches of 20, at most 60
+    listings per sweep.
+    - two yeses → match;
+    - two noes → reject;
+    - anything else → **unsure**, and unsure is kept: it is never asked again.
+
+Rules carried from v4 unchanged: size per item is identity and pack count never
+is; an assortment is never a match; an unsure never becomes a yes by re-asking;
+a conflict rule ships only with 0 vetoes on the benchmark's true listings and
+twin pairs. The alert pool stays inside the Shopping Summary pool: the same
+`matching.js` normalization and size parsing (mirrored by `match.js` in the app).
+
+## 6. Price per item (value)
+
+- **Quantity:** item size and pack count are read once, by one parser
+  (`priceAlert/quantity.js`), from the size field and the title together.
+  - "12x1L", "1 لتر × 12", "4's", "6+2", "عبوة من قطعتين" and "2 × (4x1L)" are
+    all read; nested packs multiply.
+  - A pack in the title that contradicts the pack in the size field →
+    **refused**.
+- **Value** = `purchase price ÷ items`, scaled to the reference item size when
+  they differ within 6%. This follows the engine's rule
+  `eachPrice = unitPrice × reference/pack`, never `price/pack` on another size.
+- **Refuse rather than guess:** no size, or no pack where the price shows one
+  (§6.1), → no value. The listing is shown with "size not readable" and can
+  never alert.
+
+### 6.1 Plausibility guard (new)
+The baseline is the median value of this watch's matched listings, the
+reference's own value included.
+
+- **Too high:** a value more than 1.8× the baseline means a missed pack
+  ("Nadec Milk 1L" at 63.99 is a 12-pack). It is refused ("price doesn't fit
+  the size").
+- **Too low:** a value under 0.55× the baseline is never an alert. If it is under
+  the target, it becomes a **question** ("check the picture"). Example: a flyer
+  that read "2 × (4x1L)" for 15.99.
+- Fewer than 3 values → the guard is not applied.
+
+## 7. When the owner hears
+
+### 7.1 The deal now
+**Best** = the lowest value among matched listings that:
+- have a value;
+- are in stock, or of unknown stock;
+- are current: seen in the last sweep of their source, or within 2 missed rounds
+  when their store failed.
+
+### 7.2 Alerts
+- **target:** the best value reaches the target (≤ target + 0.005). One per
+  **episode**, where an episode is a stretch in which the best stays at or below
+  the target.
+- **lower:** within an episode, the best falls at least 5% below the last
+  alerted value. Each such drop gives one alert.
+- **No repeats:** the alert id is `a_<watch>_e<episode>_<hash(deal key)>_<kind>`,
+  inserted with `INSERT OR IGNORE`. A re-run round cannot alert twice.
+- **Episode end:** for two rounds in a row no listing is at or below the target.
+  The next dip starts a new episode and alerts again.
+
+### 7.3 Ending
+Each round re-checks the deal behind every open alert. When that listing is gone
+or its value rose above the target, the alert is marked **ended** with the time.
+The tab shows "ended" instead of pretending the deal is still on.
+
+### 7.4 Creation never alerts on itself
+- The dialog suggests a target 10% under today's best value and refuses a target
+  at or above it.
+- If the first index pass still finds a deal at or below the target, the
+  episode is **seeded** without an alert: the card says "already at your target
+  at X".
+
+### 7.5 Questions
+An unsure listing, or a too-low value (§6.1), whose value is at or below the
+target becomes a question. Each listing key is asked once.
+
+- **Yes** → the listing becomes a match; if it is the best deal, the normal
+  target alert follows.
+- **No** → the listing is rejected.
+
+Questions are listed first on the card and counted on the badge. Every other
+unsure listing stays in "Not decided" and is never pushed.
+
+### 7.6 How the owner is told
+1. **The badge on the Alerts tab:** new alerts + open questions. It is refreshed
+   at app start, on every visit and every 5 minutes while the app is open.
+2. **The tab:** alerts first (unseen marked), then questions, then watches.
+   Viewing marks only this profile's alerts seen.
+3. **Web Push, opt-in:** "Tell me on this device" on the Alerts tab.
+   - It registers a minimal service worker (push and notification click only,
+     no caching) and stores the subscription for the profile.
+   - A new alert or question sends one push without a payload. The service
+     worker fetches the profile's newest alert or question and shows it.
+   - It needs the `VAPID_PRIVATE_KEY` secret. Without the secret the button is
+     hidden and nothing else changes.
+   - ntfy stays off.
+4. **One profile on several devices:** "Link another device".
+   - Device A shows a 6-character code, valid for 10 minutes, single use.
+   - Device B enters it and adopts A's profile. B's own watches move with it,
+     after B confirms.
+   - Profiles stay isolated: only the holder of the code can join.
+
+## 8. Schedules
+
+### 8.1 Rounds and index passes
+- **Rounds:** at 07:00 and 19:00 Asia/Riyadh, one durable row per (watch, slot)
+  in `price_alert_runs`.
+  - The minute tick claims at most 3 due runs, each under a 5-minute lease, and
+    runs each in a SELF child.
+  - A run with a failed store retries a minute later. After 15 attempts it
+    completes with the stores that answered.
+- **Index pass:** at creation (the next minute tick), after a target or extra
+  phrase changes, weekly, and on "check now" (at most once per 10 minutes).
+  - Claimed under a lease, at most 2 per tick.
+  - A failed pass is due again in 5 minutes, at most 8 times.
+
+### 8.2 The flyer pass (new: flyer deals in minutes, not hours)
+Every minute tick does the following:
+1. Read the offers Vision has served since the last watermark:
+   `offer_enrichments.rowid > watermark`, at most 500 rows. This is a rowid range
+   scan.
+2. Score each served offer against every active watch in memory, using the
+   phrases' words. Mark the watches with a likely candidate `flyer_due`.
+3. Run a flyers-only sweep (D1 only, no store calls) for at most 3 due watches
+   under a lease.
+
+### 8.3 Leases and idempotency
+Every scheduled job holds a D1 lease (`lease_until`). Its writes are idempotent:
+- listings are upserted by key;
+- alerts use `INSERT OR IGNORE`;
+- a round row is unique per (watch, slot).
+
+Every network call has a timeout: store search 20 s, judge 45 s.
+
+## 9. Budgets (HANDOFF §8 redone)
+
+**Per watch, per sweep:**
+
+| Item | Count |
+|---|---|
+| Store calls | 7 stores × ≤4 phrases = ≤28 connector subrequests |
+| Flyer searches | ≤4 D1 searches |
+| Mini marts | 1 D1 read |
+| Index / state writes | ≤12 D1 statements (100 rows each) |
+| Judge | ≤3 batches × 2 votes = ≤6 Mistral requests, only for new keys |
+
+**Round:**
+- 90 watches × 2 rounds = 180 runs a day, each a SELF child with ≤45
+  subrequests (the 10,000 cap is far away).
+- At 3 runs a minute, a full round of 90 watches finishes in 30 minutes. Today, 5
+  watches finish in 2 minutes.
+
+**Judge:**
+- Steady state is about 0–2 new keys a round per watch. That is ≤1 batch, 2
+  requests.
+- An index pass is ≤6 requests on `ministral14`, with `reserve: 2` so Vision
+  keeps its share.
+- Worst day (90 new watches): 540 requests, spread by the 2-per-tick index cap.
+  That is about 45 minutes of a 30/min key.
+
+**Flyer pass:**
+- 1 rowid-range read + 1 read of active watches + ≤3 × 4 D1 searches a minute,
+  only when Vision served something new.
+
+**Tab:**
+- `GET /price-alerts?profile=` returns watches, alerts and questions in one call:
+  3 indexed reads, no listing rows.
+- Listings load only when a card is opened, paged by 50.
+
+## 10. Failure visibility
+- **Each card:** a store line (Panda ✓, Tamimi ✓, Lulu blocked, Danube failed
+  at 07:00) and "checked 07:02".
+- **When the last round failed for a store:** the card says so plainly. "Waiting
+  for prices" is shown only while indexing; the card refreshes itself every 15
+  s while indexing.
+- **Ops:** `GET /price-alerts/ops` (ingest secret) returns the last 20 runs
+  (attempts, failed stores), the flyer watermark, judge errors, and the oldest
+  due run.
+- **Index result:** every sweep writes `state_json.last` `{at, mode, counts,
+  stores, judge: {calls, errors}}`.
+
+## 11. The tab (phone first, Arabic and English, right to left)
+
+**Header:** "Price alerts", plus one line: "Checked every day at 7 am and 7 pm".
+
+**Alerts:** newest first.
+- Each row reads "{product} {value} a {unit} at {store}" (one line), then "pays
+  {price} for {pack} · target {target}".
+- Status: "still on" or "ended {date}".
+- Actions: **Open the deal** (the listing's own link) and **Add to cart**.
+- **Hide** removes the alert from the list only. It never deletes a watch.
+
+**Questions:** "Is this your product?" with the picture, the store, the pack and
+the value, and the buttons **Yes, it is** / **No**.
+
+**Watches:** a compact two-line card.
+- Line 1: the product name and item size.
+- Line 2: the best value and store, or "no price yet". Then the target and a
+  state chip: deal (green), close (amber), watching (grey).
+- **Open** shows:
+  - the best 3 listings;
+  - per-store status;
+  - the target (editable inline, per item, with the pack equivalent);
+  - **Pause / Resume**, **Check now**, **What we compare** (all listings,
+    grouped, paged) and **Delete** (asks first, says the alert history goes too).
+
+**Language:** every string comes from i18n.
+- Reasons are codes that the app translates.
+- Numbers and dates use the app language. Dates are in Riyadh time.
+- Mixed-language names are isolated with `<bdi>`.
+
+**Device:** "Link another device" and "Tell me on this device" sit under the list.
+
+**Start points:** the bell on search results, flyer cards in search, the flyer
+viewer (with the offer as the anchor) and Browse. All open one dialog.
+
+## 12. Data model (new tables, additive)
+
+| Table | Holds |
+|---|---|
+| `price_alerts` | id (kept `w_…`), profile_id, created_at, updated_at, status, product_json, target_each, currency, search_extra, state_json, checked_at, index_state, index_due_at, lease_until, flyer_due_at, index_passes, legacy_json |
+| `price_alert_listings` | (watch_id, listing_key) PK, store, source, listing_id, name, brand, size_text, link, image, barcodes, item_value, item_unit, pack, price, value, value_note, verdict, verdict_by, reason, reason_text, asked_at, first_seen_at, last_seen_at, missing_rounds, in_stock |
+| `price_alert_events` | id (kept `a_…`), watch_id, profile_id, kind (target / lower / question), value, price, pack, item_label, target_each, store, source, name, link, image, listing_key, observed_at, seen, ended_at, status (NULL / `doubtful`), note |
+| `price_alert_runs` | id, watch_id, slot_key UNIQUE with watch_id, status, attempts, next_attempt_at, lease_token, lease_until, result_json, timestamps |
+| `price_alert_meta` | key → value: the flyer watermark |
+| `price_alert_push` | profile_id, endpoint PK, keys_json, created_at, last_sent_at, failures |
+| `price_alert_links` | code PK, profile_id, expires_at, used_at |
+
+**Migration** (`migrate-2026-12-07-price-alert.sql`): it creates the tables, then
+copies with `INSERT OR IGNORE`. Every old table stays as it was, so a rollback
+to v4 finds its own data untouched.
+
+- **Every `watches` row of the indexed_value track:**
+  - id, profile_id, created_at and the product (from `reference_json`) are kept;
+  - the target per item is `reference_json.targetValue`;
+  - `legacy_json` keeps the old target_price and close_threshold;
+  - the watch is due for a v5 index pass.
+- **The owner's verdicts** (`watch_listings.verdict_by = 'user'`) are copied
+  with the key `id:<store>:<listing_id>`. The ladder honours that key as the
+  owner's answer.
+- **Every alert** is copied with its id, seen flag and time.
+- The alerts a v5 replay proved wrong are marked `status = 'doubtful'` with a
+  note, by explicit id. They are kept and shown struck through.
+
+## 13. API (engine, all profile-scoped)
+
+| Method and path | Does |
+|---|---|
+| `GET /price-alerts?profile=` | watches + alerts + questions + unseen count |
+| `POST /price-alerts?profile=` | create `{listing, provider, targetEach, searchExtra}` |
+| `PATCH /price-alerts?profile=&id=` | `{targetEach?, status?, searchExtra?}` |
+| `DELETE /price-alerts?profile=&id=` | the watch, its listings, runs and events |
+| `GET /price-alerts/listings?profile=&id=&group=&offset=` | paged listings |
+| `POST /price-alerts/answer?profile=&id=` | `{key, answer: yes|no}` |
+| `POST /price-alerts/seen?profile=` | `{ids}` or all; this profile only |
+| `POST /price-alerts/hide?profile=&event=` | hides an alert row |
+| `POST /price-alerts/check?profile=&id=` | due now, at most once per 10 min |
+| `POST /price-alerts/push?profile=`, `DELETE /price-alerts/push?profile=` | Web Push subscription |
+| `POST /price-alerts/link?profile=` → `{code}`; `POST /price-alerts/link/join` | link devices `{code, move}` |
+| `POST /price-alerts/run`, `/price-alerts/index`, `GET /price-alerts/ops` | internal, ingest secret |
+
+The old `/watches*` and `/alerts*` routes answer 410 ("Price alerts were
+updated — reload the app"). The exception is `POST /watches/observe` (browser
+checks), which now feeds v5.
+
+## 14. Code (engine `src/priceAlert/`)
+
+| File | Pure? | Does |
+|---|---|---|
+| `quantity.js` | pure | item size, pack, value, plausibility |
+| `identity.js` | pure | reference, listing key, the ladder, the judge request and reply |
+| `decide.js` | pure | best, episodes, alerts, ending, questions |
+| `sources.js` | runtime | online stores, flyers, Mini marts |
+| `sweep.js` | runtime | one sweep: gather → identify → value → decide → write |
+| `schedule.js` | runtime | rounds, index passes, flyer pass, leases |
+| `store.js` | runtime | D1 + memory stores for the 7 tables |
+| `push.js` | runtime | VAPID JWT, payload-free Web Push |
+| `api.js` | runtime | the routes in §13 |
+
+App: `src/priceAlerts.js` (the tab and the dialog). Every engine call is in
+`src/brochure.js`. i18n keys use the `pa.` prefix.
+
+## 15. Proof (must pass before any deploy)
+- Unit tests for `quantity`, `identity` and `decide`, plus runtime tests with
+  memory stores. All engine and app tests pass.
+- Benchmark `benchmarks/price-alert-2026-12-07/`:
+  - the 60 labelled online pairs plus labelled **flyer** cases;
+  - **0 false, at least 58/60 found**;
+  - `conflicts.mjs` 0/0.
+- Replay of live data: every listing of the 5 production watches through v5
+  vs the v4 verdicts and alerts. **No new false alert and no true deal lost.**
+- End to end on staging at 375 px, Arabic and English: create, index, alert,
+  open the deal, change the target, pause, delete. With screenshots.
+
+## 16. Rollback
+- `npx wrangler rollback <previous version>` brings v4 back. It reads its own
+  untouched tables.
+- Revert the app commit.
+- Watches created under v5 exist only in `price_alerts`. List them in the
+  hand-off if a rollback happens.

@@ -1,0 +1,440 @@
+{
+ "note": "Labelled flyer cases, 2026-12-07: real D4D offers v4 saw for the live watches, in the Vision-read shape v5 judges. Product references only (no watch or profile ids).",
+ "refs": {
+  "nadec-12x1l": {
+   "name": "نادك حليب طويل الأجل كامل الدسم 12*1لتر",
+   "nameEn": "Nadec Full Fat Long Life Milk 12*1L",
+   "brand": {
+    "id": "nadec",
+    "ar": "نادك",
+    "en": "Nadec"
+   },
+   "store": "danube",
+   "listingId": "870",
+   "item": {
+    "value": 1000,
+    "unit": "ml"
+   },
+   "pack": 12,
+   "packSource": "text",
+   "targetPackPrice": 50,
+   "targetValue": 4.1667,
+   "barcodes": [
+    "628105701005"
+   ],
+   "queries": [
+    "نادك حليب طويل الأجل كامل الدسم",
+    "حليب طويل الأجل كامل الدسم",
+    "Nadec Full Fat Long Life Milk",
+    "نادك حليب"
+   ],
+   "v": "value-v1"
+  },
+  "tenderina-185": {
+   "name": "قودي تندرينا تونه ناعمه 185غرام",
+   "nameEn": "Goody Tenderina Soft Tuna 185g",
+   "brand": {
+    "id": "goody",
+    "ar": "قودي",
+    "en": "Goody"
+   },
+   "store": "danube",
+   "listingId": "2669",
+   "item": {
+    "value": 185,
+    "unit": "g"
+   },
+   "pack": 1,
+   "packSource": "single",
+   "targetPackPrice": 6,
+   "targetValue": 6,
+   "barcodes": [
+    "628101480047"
+   ],
+   "queries": [
+    "تندرينا 185",
+    "قودي تندرينا تونه ناعمه",
+    "تندرينا تونه ناعمه",
+    "Goody Tenderina Soft Tuna"
+   ],
+   "v": "value-v1"
+  },
+  "tenderina-80": {
+   "name": "قودي تونة تندرينا في زيت دوار الشمس 80غرام",
+   "nameEn": "Goody Tenderina Tuna in Sunflower Oil 80g",
+   "brand": {
+    "id": "goody",
+    "ar": "قودي",
+    "en": "Goody"
+   },
+   "store": "danube",
+   "listingId": "2674",
+   "item": {
+    "value": 80,
+    "unit": "g"
+   },
+   "pack": 1,
+   "packSource": "single",
+   "targetPackPrice": 6,
+   "targetValue": 6,
+   "barcodes": [
+    "628101462020"
+   ],
+   "queries": [
+    "قودي تونة تندرينا في زيت دوار",
+    "تونة تندرينا في زيت دوار الشمس",
+    "Goody Tenderina Tuna in Sunflower Oil",
+    "قودي تونة"
+   ],
+   "v": "value-v1"
+  },
+  "uno-12": {
+   "name": "أونو مناديل مطبخ 12×28 عبوة 10+2 مجانًا 12 قطعة",
+   "nameEn": null,
+   "brand": {
+    "id": "uno",
+    "ar": "أونو",
+    "en": "Uno"
+   },
+   "store": "panda",
+   "listingId": "33235",
+   "item": {
+    "value": 1,
+    "unit": "pcs"
+   },
+   "pack": 12,
+   "packSource": "text",
+   "targetPackPrice": 15,
+   "targetValue": 1.25,
+   "barcodes": [
+    "628100806353"
+   ],
+   "queries": [
+    "اونو مناديل مطبخ",
+    "أونو مناديل مطبخ مجانًا",
+    "أونو مناديل",
+    "Uno"
+   ],
+   "v": "value-v1"
+  }
+ },
+ "cases": [
+  {
+   "ref": "nadec-12x1l",
+   "store": "hyperpanda",
+   "name": "Nadec Long Life Full Fat Milk (4 * 1L)",
+   "size": "4 × 1L",
+   "price": 17.99,
+   "label": "SAME",
+   "each": 4.4975
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "prime",
+   "name": "NADEC LONG LIFE MILK 12X1 LTR",
+   "size": "12X1 LTR",
+   "price": 49.95,
+   "label": "SAME",
+   "each": 4.1625
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "cityflower",
+   "name": "Nadec Milk Long Life Full Fat 12x1Ltr",
+   "size": "12x1L",
+   "price": 49.95,
+   "label": "SAME",
+   "each": 4.1625
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "aljazera",
+   "name": "NADEC UHT MILK FULL FAT",
+   "size": "12 x 1L",
+   "price": 49.99,
+   "label": "SAME",
+   "each": 4.1658
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "othaim",
+   "name": "Nadec Uht Milk 12x1L",
+   "size": "12x1L",
+   "price": 50,
+   "label": "SAME",
+   "each": 4.1667
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "carrefour",
+   "name": "Nadec UHT FF Milk 1L x12",
+   "size": "1L x 12",
+   "price": 47.99,
+   "label": "SAME",
+   "each": 3.9992
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "hyperpanda",
+   "name": "Nadec Long Life Milk",
+   "size": "4 x 1L",
+   "price": 20,
+   "label": "SAME",
+   "each": 5
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "danube",
+   "name": "Nadec Long Life Full fat Milk 12x1Ltr",
+   "size": "12x1Ltr",
+   "price": 58.99,
+   "label": "SAME",
+   "each": 4.9158
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "almadina",
+   "name": "NADEC UHT MILK FULL FAT 4X1LTR",
+   "size": "4X1LTR",
+   "price": 16.99,
+   "label": "SAME",
+   "each": 4.2475
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "farm",
+   "name": "NADEC UHT MILK FULL FAT / LOW FAT / SKIMMED",
+   "size": "4 *1LTR",
+   "price": 20.99,
+   "label": "NEVER"
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "tamimi",
+   "name": "OLDENBURGER UHT MILK, 12 × 1 LITER OR 1 LITER",
+   "size": "1 LITER",
+   "price": 4.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "amarket",
+   "name": "KWALITY/FREGENTO UHT MILK 1 LTR",
+   "size": "1 LTR",
+   "price": 53.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "lulu",
+   "name": "Nadec Milk 1L",
+   "size": "4 × (1L)",
+   "price": 48.99,
+   "label": "SAME",
+   "noAlert": true
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "lulu",
+   "name": "Nadec UHT Milk 1Ltr 4's",
+   "size": "2 × (4x1Ltr)",
+   "price": 15.99,
+   "label": "SAME",
+   "noAlert": true
+  },
+  {
+   "ref": "nadec-12x1l",
+   "store": "makkah",
+   "name": "Nadec Milk Full Fat Long Life",
+   "size": "1 Ltr",
+   "price": 19.95,
+   "label": "SAME",
+   "noAlert": true
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "hyperpanda",
+   "name": "Goody Tenderina Soft Fancy Tuna (80g)",
+   "size": "3 × (80g)",
+   "price": 10.99,
+   "label": "SAME",
+   "each": 3.6633
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna 80g",
+   "size": "2 × (80g)",
+   "price": 8.99,
+   "label": "SAME",
+   "each": 4.495
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna",
+   "size": "2 × (80g)",
+   "price": 4.99,
+   "label": "SAME",
+   "each": 2.495
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna 80g",
+   "size": "80g",
+   "price": 8.99,
+   "label": "SAME"
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "tamimi",
+   "name": "GOODY TUNA, ASSORTED ITEMS, 80 - 95 GRAMS",
+   "size": "2 × (80 - 95 GRAMS)",
+   "price": 8.99,
+   "label": "NEVER"
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "farm",
+   "name": "GOODY TENDERINA SANDWICH TUNA / LIGHT MEAT TUNA",
+   "size": "3 × (80GR / 90GR)",
+   "price": 13.99,
+   "label": "NEVER"
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "tamimi",
+   "name": "GOODY TUNA, ASSORTED ITEMS",
+   "size": "3 × (80 - 90 GRAMS)",
+   "price": 10.99,
+   "label": "NEVER"
+  },
+  {
+   "ref": "tenderina-80",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna 185g",
+   "size": "185g",
+   "price": 14.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "tenderina-185",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna",
+   "size": "2 × (185g)",
+   "price": 13.99,
+   "label": "SAME",
+   "each": 6.995
+  },
+  {
+   "ref": "tenderina-185",
+   "store": "othaim",
+   "name": "Goody Tenderina Tuna",
+   "size": "185g",
+   "price": 6.99,
+   "label": "SAME",
+   "each": 6.99
+  },
+  {
+   "ref": "tenderina-185",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna 185g",
+   "size": "185g",
+   "price": 14.99,
+   "label": "SAME"
+  },
+  {
+   "ref": "tenderina-185",
+   "store": "danube",
+   "name": "Goody Tenderina Tuna 80g",
+   "size": "2 × (80g)",
+   "price": 8.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "uno-12",
+   "store": "nesto",
+   "name": "Uno Kitchen Towel 28Cm 8Roll",
+   "size": "28Cm",
+   "price": 11.99,
+   "label": "SAME",
+   "each": 1.4988
+  },
+  {
+   "ref": "uno-12",
+   "store": "danube",
+   "name": "Uno Kitchen Towels 10+2 roll",
+   "size": "12 roll",
+   "price": 18.99,
+   "label": "SAME",
+   "each": 1.5825
+  },
+  {
+   "ref": "uno-12",
+   "store": "tamimi",
+   "name": "UNO KITCHEN TOWEL, 12 ROLLS",
+   "size": "12 ROLLS",
+   "price": 19.99,
+   "label": "SAME",
+   "each": 1.6658
+  },
+  {
+   "ref": "uno-12",
+   "store": "hyperpanda",
+   "name": "Uno Kitchen Towel (10 + 2 Roll)",
+   "size": "10 + 2 Roll",
+   "price": 21.99,
+   "label": "SAME",
+   "each": 1.8325
+  },
+  {
+   "ref": "uno-12",
+   "store": "farm",
+   "name": "UNO PLUS TOILET TISSUE 8+4 ROLLS",
+   "size": "2 × (8+4 ROLLS)",
+   "price": 13.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "uno-12",
+   "store": "alwafa",
+   "name": "UNO Super Soft Facial Tissue",
+   "size": "10×150's",
+   "price": 17.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "uno-12",
+   "store": "carrefour",
+   "name": "UNO KITCHEN TOWEL MAXI ROLL 300M XI",
+   "size": "300M",
+   "price": 9.99,
+   "label": "NOT"
+  },
+  {
+   "ref": "uno-12",
+   "store": "lulu",
+   "name": "Uno Kitchen Roll 8s/ Maxi Roll 300mtr/Toilet Roll 8+4Free",
+   "size": "12 × (8s/300mtr)",
+   "price": 10.99,
+   "label": "NEVER"
+  },
+  {
+   "ref": "uno-12",
+   "store": "carrefour",
+   "name": "UNO KITCHEN TOWEL 250M X2 -ASSORTED",
+   "size": "250M X2",
+   "price": 22.99,
+   "label": "NEVER"
+  },
+  {
+   "ref": "uno-12",
+   "store": "lulu",
+   "name": "Uno Maxi Roll / Kitchen Rolls",
+   "size": "350mtr / 45sht 8s",
+   "price": 12.99,
+   "label": "NEVER"
+  }
+ ]
+}

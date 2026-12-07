@@ -343,6 +343,14 @@ export async function pruneStoredBytes(ctx, {
       report.errors.push(`watch runs: ${err.message}`);
     }
   }
+  // Price Alert v5 rounds (price_alert_runs): the same month.
+  if (ctx.priceAlertStore?.pruneRuns) {
+    try {
+      await ctx.priceAlertStore.pruneRuns(new Date(now.getTime() - watchRunKeepDays * 86400000).toISOString());
+    } catch (err) {
+      report.errors.push(`price alert runs: ${err.message}`);
+    }
+  }
 
   report.finishedAt = new Date().toISOString();
   return report;

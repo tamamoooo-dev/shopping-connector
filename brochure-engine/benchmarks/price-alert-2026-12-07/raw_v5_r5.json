@@ -1,0 +1,3242 @@
+[
+ {
+  "ref": "R1-tendrina-80",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "panda",
+    "id": 140491,
+    "name": "بلايمز تونة لحم فاتح بزيت دوار الشمس 80 جم",
+    "size": "80 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 80,
+      "unit": "g"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19379147",
+    "name": "ايفلين مجموعة للتسمير والحماية من الشمس(واقي شمس+زيت تسمير+جل بعد الشمس)",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19307014",
+    "name": "ناتشورال كيتي طعام رطب للقطط معلبات مرق التونة 80 جم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 80,
+      "unit": "g"
+     },
+     "why": "cat food, not tuna"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R1-tendrina-80",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19307014",
+    "name": "ناتشورال كيتي طعام رطب للقطط معلبات مرق التونة 80 جم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19379147",
+    "name": "ايفلين مجموعة للتسمير والحماية من الشمس(واقي شمس+زيت تسمير+جل بعد الشمس)",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 140491,
+    "name": "بلايمز تونة لحم فاتح بزيت دوار الشمس 80 جم",
+    "size": "80 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another brand"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R2-tendrina-soft-185",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19414959",
+    "name": "دمية كورومي القطنية الناعمة 30*20 سم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19291429",
+    "name": "كيليز فرشاة شعر مع آذان ناعمة الملمس",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 122491,
+    "name": "الباخرة تونة لحم فاتح ١٨٥غ",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-257",
+    "name": "قودي لحم تونا خفيف بزيت دوار الشمس 185 جم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 16073,
+    "name": "Light Meat Tuna In Brine",
+    "size": "185g",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 143551,
+    "name": "Light Meat Tuna In Sunflower Oil",
+    "size": "185g",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 22894,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس، 185غ، مثالية للطبخ والوصفات اليومية، 49غ بروتين، تونة سكيبجاك فاخرة، خالية من المواد الحافظة",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 29038,
+    "name": "قودي تونة خفيفة بالماء والملح، 185غ، طعم نقي وطبيعي، 45غ بروتين، تونة سكيبجاك فاخرة، خالية من المواد الحافظة",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 17694,
+    "name": "قودي تونة مفتتة علبة 185 جم",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "another line"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2671,
+    "name": "قودي تونة خفيفة بالماء والملح 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2670,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 527,
+    "name": "قودي تونة بيضاء في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "white variant"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R2-tendrina-soft-185",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "danube",
+    "id": 527,
+    "name": "قودي تونة بيضاء في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "white tuna"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2670,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2671,
+    "name": "قودي تونة خفيفة بالماء والملح 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "brine"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 17694,
+    "name": "قودي تونة مفتتة علبة 185 جم",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "flakes"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 29038,
+    "name": "قودي تونة خفيفة بالماء والملح، 185غ، طعم نقي وطبيعي، 45غ بروتين، تونة سكيبجاك فاخرة، خالية من المواد الحافظة",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "brine"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 22894,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس، 185غ، مثالية للطبخ والوصفات اليومية، 49غ بروتين، تونة سكيبجاك فاخرة، خالية من المواد الحافظة",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "brine"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 143551,
+    "name": "Light Meat Tuna In Sunflower Oil",
+    "size": "185g",
+    "answer": {
+     "same": "unsure",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "no line"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 16073,
+    "name": "Light Meat Tuna In Brine",
+    "size": "185g",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "brine"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-257",
+    "name": "قودي لحم تونا خفيف بزيت دوار الشمس 185 جم",
+    "size": "",
+    "answer": {
+     "same": "unsure",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "no line"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 122491,
+    "name": "الباخرة تونة لحم فاتح ١٨٥غ",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19291429",
+    "name": "كيليز فرشاة شعر مع آذان ناعمة الملمس",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "wrong product"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19414959",
+    "name": "دمية كورومي القطنية الناعمة 30*20 سم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "wrong product"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R3-tendrina-sunflower-185",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "danube",
+    "id": 527,
+    "name": "قودي تونة بيضاء في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "white tuna variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2670,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 22894,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس، 185غ، مثالية للطبخ والوصفات اليومية، 49غ بروتين، تونة سكيبجاك فاخرة، خالية من المواد الحافظة",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "skipjack variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 143551,
+    "name": "تونة بزيت دوار الشمس",
+    "size": "185 غرام",
+    "answer": {
+     "same": "unsure",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2669,
+    "name": "قودي تندرينا تونه ناعمه 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "same line variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-257",
+    "name": "قودي لحم تونا خفيف بزيت دوار الشمس 185 جم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 14,
+    "name": "تونة تندرينا ناعمة",
+    "size": "185 غرام",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "same line variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-7821",
+    "name": "قودي تندرينا تونا ناعمة 185 جم",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "same line variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 17694,
+    "name": "قودي تونة مفتتة علبة 185 جم",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "flaked variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 122491,
+    "name": "الباخرة تونة لحم فاتح ١٨٥غ",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-243",
+    "name": "Goody Pasta Sauce Pesto 190 gm",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 190,
+      "unit": "g"
+     },
+     "why": "wrong product type"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R3-tendrina-sunflower-185",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-243",
+    "name": "Goody Pasta Sauce Pesto 190 gm",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 190,
+      "unit": "g"
+     },
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 122491,
+    "name": "الباخرة تونة لحم فاتح ١٨٥غ",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 17694,
+    "name": "قودي تونة مفتتة علبة 185 جم",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "another line"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-7821",
+    "name": "قودي تندرينا تونا ناعمة 185 جم",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "same product line"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 14,
+    "name": "تونة تندرينا ناعمة",
+    "size": "185 غرام",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "same product line"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-257",
+    "name": "قودي لحم تونا خفيف بزيت دوار الشمس 185 جم",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2669,
+    "name": "قودي تندرينا تونه ناعمه 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "same product line"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 143551,
+    "name": "تونة بزيت دوار الشمس",
+    "size": "185 غرام",
+    "answer": {
+     "same": "unsure",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 22894,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس، 185غ، مثالية للطبخ والوصفات اليومية، 49غ بروتين، تونة سكيبجاك فاخرة، خالية من المواد الحافظة",
+    "size": "185 جرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 2670,
+    "name": "قودي تونة خفيفة في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "light variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 527,
+    "name": "قودي تونة بيضاء في زيت دوار الشمس 185غرام",
+    "size": "185 غرام",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 185,
+      "unit": "g"
+     },
+     "why": "white variant"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R4-nadec-fullfat-12x1l",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19304129",
+    "name": "نادك كرتون حليب كامل الدسم 12 حبة 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same brand, type, fat"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 16451,
+    "name": "نادك حليب كامل الدسم  1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same brand, type, fat"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 66631,
+    "name": "نادك حليب طويل الأجل خالي اللاكتوز كامل الدسم 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "lactose-free variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26155,
+    "name": "نادك كريمة خفق طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "whipping cream, not milk"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26156,
+    "name": "نادك كريمة طبخ طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream, not milk"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19288039",
+    "name": "نادك كريمة خفق 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "whipping cream, not milk"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 140159,
+    "name": "Cooking Cream",
+    "size": "1L",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream, not milk"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R4-nadec-fullfat-12x1l",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "tamimi",
+    "id": 140159,
+    "name": "Cooking Cream",
+    "size": "1L",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another type (cream)"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19288039",
+    "name": "نادك كريمة خفق 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another type (whipping cream)"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26156,
+    "name": "نادك كريمة طبخ طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another type (cooking cream)"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26155,
+    "name": "نادك كريمة خفق طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another type (whipping cream)"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 66631,
+    "name": "نادك حليب طويل الأجل خالي اللاكتوز كامل الدسم 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "lactose-free variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 16451,
+    "name": "نادك حليب كامل الدسم  1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same product"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19304129",
+    "name": "نادك كرتون حليب كامل الدسم 12 حبة 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same product, different pack"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R5-nadec-skimmed-12x1l",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19288039",
+    "name": "Nadec Whipping Cream 1 L",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26156,
+    "name": "نادك كريمة طبخ طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26155,
+    "name": "نادك كريمة خفق طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 43269,
+    "name": "نادك زيت زيتون عضوي بكر ممتاز عصرة أولى عبوة 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 140159,
+    "name": "كريمة الطبخ",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 25939,
+    "name": "نادك حليب منزوع الدسم عبوة متعددة 12×1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same product, multi-pack"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19367226",
+    "name": "Maped Mechanical Pen Long Life 0.5 mm 3 pens",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 3,
+     "item": null,
+     "why": "wrong category"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19367197",
+    "name": "Maped Mechanical Pen Long Life 0.7 Ass 3 pens",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 3,
+     "item": null,
+     "why": "wrong category"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-5817",
+    "name": "نادك حليب خالي الدسم 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same product, no variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 35486,
+    "name": "Nadec Milk Skimmed 1L",
+    "size": "1 L",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "same product, no variant"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R5-nadec-skimmed-12x1l",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "panda",
+    "id": 35486,
+    "name": "Nadec Milk Skimmed 1L",
+    "size": "1 L",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Same brand, type, variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-5817",
+    "name": "نادك حليب خالي الدسم 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Same brand, type, variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19367197",
+    "name": "Maped Mechanical Pen Long Life 0.7 Ass 3 pens",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 3,
+     "item": null,
+     "why": "Wrong product type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19367226",
+    "name": "Maped Mechanical Pen Long Life 0.5 mm 3 pens",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 3,
+     "item": null,
+     "why": "Wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 25939,
+    "name": "نادك حليب منزوع الدسم عبوة متعددة 12×1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Same brand, type, variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 140159,
+    "name": "كريمة الطبخ",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 43269,
+    "name": "نادك زيت زيتون عضوي بكر ممتاز عصرة أولى عبوة 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26155,
+    "name": "نادك كريمة خفق طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Wrong product type"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 26156,
+    "name": "نادك كريمة طبخ طويلة الأجل 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Wrong product type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19288039",
+    "name": "Nadec Whipping Cream 1 L",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "Wrong product type"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R6-nova-40x330",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19409734",
+    "name": "ايسلانديك جلاسيال مياه زجاج 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409733",
+    "name": "ايسلانديك جلاسيال مياه 30 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 30,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19392954",
+    "name": "كوا مياة جوز الهند نباتي 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19402037",
+    "name": "زمزم مياه 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409738",
+    "name": "ايسلانديك جلاسيال مياه زجاج 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 35484,
+    "name": "بيريه مياه  غازية 330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 28480,
+    "name": "بيرين مياه  12 × 330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409737",
+    "name": "ايسلانديك جلاسيال مياه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1112932,
+    "name": "مياه",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": "1109379~v262201",
+    "name": "مياه معدنية معبأة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1114513,
+    "name": "مياه معدنية",
+    "size": "12 x 330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1114512,
+    "name": "مياه معدنية",
+    "size": "24 x 330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": "15757~v259367",
+    "name": "مياه معدنية معبأة",
+    "size": "330 مل",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19344488",
+    "name": "نوفا مياه معدنية بعبوات معاد تدويرها 40 حبة 330 مل",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": 40,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 66106,
+    "name": "نوفا مياه شرب 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 55147,
+    "name": "نوفا مياه شرب 40*330مل",
+    "size": "40*330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 40,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 43671,
+    "name": "نوفا مياه شرب 24*330مل",
+    "size": "24*330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 21844,
+    "name": "نوفا مياه شرب معبأة 12*330مل",
+    "size": "12*330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 21842,
+    "name": "نوفا مياه شرب معبأة 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "yes",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 195502,
+    "name": "مياه معدنية معبأة",
+    "size": "40 x 330 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 40,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "no brand name"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R6-nova-40x330",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "tamimi",
+    "id": 195502,
+    "name": "مياه معدنية معبأة",
+    "size": "40 x 330 مل",
+    "answer": {
+     "same": "no",
+     "items": 40,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 21842,
+    "name": "نوفا مياه شرب معبأة 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 21844,
+    "name": "نوفا مياه شرب معبأة 12*330مل",
+    "size": "12*330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 43671,
+    "name": "نوفا مياه شرب 24*330مل",
+    "size": "24*330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 55147,
+    "name": "نوفا مياه شرب 40*330مل",
+    "size": "40*330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 40,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 66106,
+    "name": "نوفا مياه شرب 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19344488",
+    "name": "نوفا مياه معدنية بعبوات معاد تدويرها 40 حبة 330 مل",
+    "size": "",
+    "answer": {
+     "same": "yes",
+     "items": 40,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": "15757~v259367",
+    "name": "مياه معدنية معبأة",
+    "size": "330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1114512,
+    "name": "مياه معدنية",
+    "size": "24 x 330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1114513,
+    "name": "مياه معدنية",
+    "size": "12 x 330 مل",
+    "answer": {
+     "same": "yes",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "same brand, type"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": "1109379~v262201",
+    "name": "مياه معدنية معبأة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1112932,
+    "name": "مياه",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409737",
+    "name": "ايسلانديك جلاسيال مياه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 28480,
+    "name": "بيرين مياه  12 × 330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 35484,
+    "name": "بيريه مياه  غازية 330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand, type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409738",
+    "name": "ايسلانديك جلاسيال مياه زجاج 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19402037",
+    "name": "زمزم مياه 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19392954",
+    "name": "كوا مياة جوز الهند نباتي 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand, type"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409733",
+    "name": "ايسلانديك جلاسيال مياه 30 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 30,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19409734",
+    "name": "ايسلانديك جلاسيال مياه زجاج 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "another brand"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R7-almarai-fresh-fullfat-1l",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-12707338",
+    "name": "Almarai Full Fat Cooking Cream 1L",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream ≠ milk"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 16438,
+    "name": "المراعي كريمة طبخ 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream ≠ milk"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 820,
+    "name": "المراعي كريمة الخفق 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "whipping cream ≠ milk"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 815,
+    "name": "المراعي كريمة الطبخ 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream ≠ milk"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-1306",
+    "name": "المراعي حليب خالي من اللاكتوز 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "lactose-free ≠ full-fat"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1267,
+    "name": "كريمة الطبخ كامل الدسم",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream ≠ milk"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 139017,
+    "name": "حليب خالي من اللاكتوز",
+    "size": "12 x 1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "lactose-free ≠ full-fat"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R7-almarai-fresh-fullfat-1l",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "tamimi",
+    "id": 139017,
+    "name": "حليب خالي من اللاكتوز",
+    "size": "12 x 1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "lactose-free"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1267,
+    "name": "كريمة الطبخ كامل الدسم",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-1306",
+    "name": "المراعي حليب خالي من اللاكتوز 1 لتر",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "lactose-free"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 815,
+    "name": "المراعي كريمة الطبخ 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 820,
+    "name": "المراعي كريمة الخفق 1لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "whipping cream"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 16438,
+    "name": "المراعي كريمة طبخ 1 لتر",
+    "size": "1 لتر",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-12707338",
+    "name": "Almarai Full Fat Cooking Cream 1L",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 1,
+     "item": {
+      "value": 1000,
+      "unit": "ml"
+     },
+     "why": "cooking cream"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R8-pepsi-18x330-cans",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "tamimi",
+    "id": 152695,
+    "name": "دايت علبة",
+    "size": "24 x 330-355 مل",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 355,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1113003,
+    "name": "نايت إيديشن",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1113454,
+    "name": "زيرو شوجر إكسترا فز",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19332456",
+    "name": "تيسكوما فتاحة علب يدوية بمقبض لين",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another brand"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R8-pepsi-18x330-cans",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "danube",
+    "id": 11761,
+    "name": "بيبسي مشروب غازي دايت 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 55488,
+    "name": "بيبسي مشروب غازي زيرو سكر 6*325مل",
+    "size": "6*325 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 64910,
+    "name": "بيبسي مشروب غازي زيرو سكر 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67647,
+    "name": "بيبسي  نايت ايديشن مشروب غازي اكسترا كافيين 320مل",
+    "size": "320 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 320,
+      "unit": "ml"
+     },
+     "why": "night edition variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67777,
+    "name": "بيبسي مشروب غازي دايت 6*330مل",
+    "size": "6*330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67789,
+    "name": "بيبسي مشروب غازي زيرو سكر 6*330مل",
+    "size": "6*330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19398218",
+    "name": "بيبسي دايت مشروب غازى 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19398230",
+    "name": "بيبسي دايت مشروب غازى 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425014",
+    "name": "بيبسي مشروب غازى فراوله وكريم بدون سكر 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425012",
+    "name": "بيبسي مشروب غازى صودا وكريم بدون سكر 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19411910",
+    "name": "بيبسي مشروب غازى اكسترا كافيين اصدار ليلي 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "night edition variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425013",
+    "name": "بيبسي مشروب غازى صودا وكريم  بدون سكر6 حبات 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425015",
+    "name": "بيبسي مشروب غازى فراوله وكريم بدون سكر 6 حبات 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 115885,
+    "name": "بيبسي زيرو مشروب غازي خالي من السكر 6×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 39911,
+    "name": "بيبسي دايت مشروب غازي 6×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 161565,
+    "name": "بيبسي زيرو مشروب غازي 12×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 196330,
+    "name": "صودا بدون سكر",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 194170,
+    "name": "دايت صودا بدون سكر",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1116062,
+    "name": "صودا زيرو سكر نكهة كريمة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar flavored"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1116063,
+    "name": "صودا زيرو سكر نكهة فراولة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar flavored"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R8-pepsi-18x330-cans",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19398218",
+    "name": "بيبسي دايت مشروب غازى 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67777,
+    "name": "بيبسي مشروب غازي دايت 6*330مل",
+    "size": "6*330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 64910,
+    "name": "بيبسي مشروب غازي زيرو سكر 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 11761,
+    "name": "بيبسي مشروب غازي دايت 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R8-pepsi-18x330-cans",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "tamimi",
+    "id": 152695,
+    "name": "دايت علبة",
+    "size": "24 x 330-355 مل",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 355,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1113003,
+    "name": "نايت إيديشن",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "no flavour named"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1113454,
+    "name": "زيرو شوجر إكسترا فز",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19332456",
+    "name": "تيسكوما فتاحة علب يدوية بمقبض لين",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another brand"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R8-pepsi-18x330-cans",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "ninja",
+    "id": "1-19332456",
+    "name": "تيسكوما فتاحة علب يدوية بمقبض لين",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": null,
+     "why": "another product"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1113003,
+    "name": "نايت إيديشن",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "different variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1116063,
+    "name": "صودا زيرو سكر نكهة فراولة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 194170,
+    "name": "دايت صودا بدون سكر",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 161565,
+    "name": "بيبسي زيرو مشروب غازي 12×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 115885,
+    "name": "بيبسي زيرو مشروب غازي خالي من السكر 6×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425013",
+    "name": "بيبسي مشروب غازى صودا وكريم  بدون سكر6 حبات 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425012",
+    "name": "بيبسي مشروب غازى صودا وكريم بدون سكر 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19398230",
+    "name": "بيبسي دايت مشروب غازى 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67789,
+    "name": "بيبسي مشروب غازي زيرو سكر 6*330مل",
+    "size": "6*330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67647,
+    "name": "بيبسي  نايت ايديشن مشروب غازي اكسترا كافيين 320مل",
+    "size": "320 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 320,
+      "unit": "ml"
+     },
+     "why": "different variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 55488,
+    "name": "بيبسي مشروب غازي زيرو سكر 6*325مل",
+    "size": "6*325 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1113454,
+    "name": "زيرو شوجر إكسترا فز",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 152695,
+    "name": "دايت علبة",
+    "size": "24 x 330-355 مل",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1116062,
+    "name": "صودا زيرو سكر نكهة كريمة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 196330,
+    "name": "صودا بدون سكر",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 39911,
+    "name": "بيبسي دايت مشروب غازي 6×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425015",
+    "name": "بيبسي مشروب غازى فراوله وكريم بدون سكر 6 حبات 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19411910",
+    "name": "بيبسي مشروب غازى اكسترا كافيين اصدار ليلي 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "different variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425014",
+    "name": "بيبسي مشروب غازى فراوله وكريم بدون سكر 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   }
+  ]
+ },
+ {
+  "ref": "R8-pepsi-18x330-cans",
+  "finish": "stop",
+  "items": [
+   {
+    "store": "danube",
+    "id": 11761,
+    "name": "بيبسي مشروب غازي دايت 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 55488,
+    "name": "بيبسي مشروب غازي زيرو سكر 6*325مل",
+    "size": "6*325 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 64910,
+    "name": "بيبسي مشروب غازي زيرو سكر 330مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67647,
+    "name": "بيبسي  نايت ايديشن مشروب غازي اكسترا كافيين 320مل",
+    "size": "320 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 320,
+      "unit": "ml"
+     },
+     "why": "night edition variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67777,
+    "name": "بيبسي مشروب غازي دايت 6*330مل",
+    "size": "6*330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "danube",
+    "id": 67789,
+    "name": "بيبسي مشروب غازي زيرو سكر 6*330مل",
+    "size": "6*330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19398218",
+    "name": "بيبسي دايت مشروب غازى 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19398230",
+    "name": "بيبسي دايت مشروب غازى 24 حبه 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 24,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425014",
+    "name": "بيبسي مشروب غازى فراوله وكريم بدون سكر 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425012",
+    "name": "بيبسي مشروب غازى صودا وكريم بدون سكر 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19411910",
+    "name": "بيبسي مشروب غازى اكسترا كافيين اصدار ليلي 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "night edition variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425013",
+    "name": "بيبسي مشروب غازى صودا وكريم  بدون سكر6 حبات 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "ninja",
+    "id": "1-19425015",
+    "name": "بيبسي مشروب غازى فراوله وكريم بدون سكر 6 حبات 330 مل",
+    "size": "",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "flavored variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 115885,
+    "name": "بيبسي زيرو مشروب غازي خالي من السكر 6×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 39911,
+    "name": "بيبسي دايت مشروب غازي 6×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 6,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "diet variant"
+    }
+   },
+   {
+    "store": "panda",
+    "id": 161565,
+    "name": "بيبسي زيرو مشروب غازي 12×330 مل",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": 12,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar variant"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 196330,
+    "name": "صودا بدون سكر",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 194170,
+    "name": "دايت صودا بدون سكر",
+    "size": "6 x 325 مل",
+    "answer": {
+     "same": "unsure",
+     "items": 6,
+     "item": {
+      "value": 325,
+      "unit": "ml"
+     },
+     "why": "no line named"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1116062,
+    "name": "صودا زيرو سكر نكهة كريمة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar flavored"
+    }
+   },
+   {
+    "store": "tamimi",
+    "id": 1116063,
+    "name": "صودا زيرو سكر نكهة فراولة",
+    "size": "330 مل",
+    "answer": {
+     "same": "no",
+     "items": null,
+     "item": {
+      "value": 330,
+      "unit": "ml"
+     },
+     "why": "zero sugar flavored"
+    }
+   }
+  ]
+ }
+]

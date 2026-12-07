@@ -83,6 +83,7 @@ import { PRESENTER, cropKeyFor, shopStyle } from './minimartCrop.js';
 import { archiveDoc } from './storage/offerArchive.js';
 import { valueLinesDoc } from './offers/valueLines.js';
 import { CATEGORY_PROMPT, categoryOf } from './minimartCategory.js';
+import { handlePriceAlerts } from './priceAlert/api.js';
 
 // The honesty disclaimer every offers read carries (the aggregator machine-
 // extracts prices from flyer images; the flyer prevails on any mismatch).
@@ -1514,6 +1515,22 @@ export async function handleRequest(request, ctx) {
     report.finishedAt = new Date().toISOString();
     await markBrowseChanged(ctx); // identities/brands just changed shape
     return json(report);
+  }
+
+  // --- Price Alert v5 (priceAlert/api.js, PRICE-ALERT.md §13) ----------------
+  const priceAlertResponse = await handlePriceAlerts(request, url, ctx, ctx.priceAlertEnv || {}, json);
+  if (priceAlertResponse) return priceAlertResponse;
+  // Browser checks keep their old address: the relay page and the owner's
+  // browser-check skill post here. Forwarded to v5.
+  if (path === '/watches/observe') {
+    const forwarded = new URL(url);
+    forwarded.pathname = '/price-alerts/observe';
+    return handlePriceAlerts(request, forwarded, ctx, ctx.priceAlertEnv || {}, json);
+  }
+  // Value Watch v4's routes are retired (2026-12-07): an app still showing the
+  // old page is told to reload. Two alert systems never run side by side.
+  if ((path === '/watches' || path.startsWith('/watches/') || path === '/alerts' || path === '/alerts/seen') && path !== RELAY_PATH) {
+    return json({ error: 'Price alerts were updated — reload the app.', moved: '/price-alerts' }, 410);
   }
 
   // --- Price Monitoring (Personal Alerts) -------------------------------------
