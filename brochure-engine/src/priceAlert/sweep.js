@@ -12,7 +12,7 @@ import {
 } from './identity.js';
 import { formatItem, listingText, readQuantity, sameItemSize, sizeText, statedPack, valueOf } from './quantity.js';
 import {
-  alertId, bestOf, dealStatusOf, decideRound, endedAlerts, plausibilityOf, questionId, questionsFrom,
+  alertId, bestOf, dealStatusOf, decideRound, endedAlerts, endedQuestions, plausibilityOf, questionId, questionsFrom,
 } from './decide.js';
 import { BROWSER_FRESH_MS, searchFlyers, searchMinimarts, searchOnline } from './sources.js';
 import { purchaseTerms } from '../priceWatch.js';
@@ -336,8 +336,8 @@ export async function sweepWatch(ctx, watch, {
   }
 
   // 7. Plausibility (§6.1): too high = a pack the text missed, refused; too
-  // low = never alerted on (it may be asked about).
-  const plausible = plausibilityOf(rows.filter((r) => r.current), { baseline: productValue(product) });
+  // low = never alerted on (it may be asked about) until the owner says yes.
+  const plausible = plausibilityOf(rows.filter((r) => r.current), { baseline: productValue(product), target });
   for (const r of rows) {
     const p = plausible.get(r.key);
     if (p === 'high' && r.verdict === VERDICT.MATCH && r.current) {
@@ -345,9 +345,9 @@ export async function sweepWatch(ctx, watch, {
       r.value = null;
       r.valueNote = 'implausible_high';
       r._changed = true;
-    } else if (p === 'low' && r.verdict === VERDICT.MATCH && r.current && r.valueNote !== 'implausible_low') {
-      r.valueNote = 'implausible_low';
-      r._changed = true;
+    } else if (p === 'low' && r.verdict === VERDICT.MATCH && r.current) {
+      const note = r.verdictBy === 'owner' ? (r.valueNote === 'implausible_low' ? null : r.valueNote) : 'implausible_low';
+      if (r.valueNote !== note) { r.valueNote = note; r._changed = true; }
     }
   }
 
@@ -366,14 +366,14 @@ export async function sweepWatch(ctx, watch, {
     name: r.name, link: r.link, image: r.image, listingKey: r.key, observedAt: nowIso, ...extra,
   });
   if (decision.kind && best) events.push(eventOf(best, decision.kind, alertId(watch.id, decision.episode, best.key, decision.kind)));
-  const questions = questionsFrom(rows, target, plausible).slice(0, QUESTIONS_PER_SWEEP);
+  const questions = questionsFrom(rows, target, plausible, product).slice(0, QUESTIONS_PER_SWEEP);
   for (const q of questions) {
     events.push(eventOf(q.row, 'question', questionId(watch.id, q.row.key), { value: q.value, note: q.why }));
     q.row.askedAt = nowIso;
     q.row._changed = true;
   }
-  const open = await ctx.priceAlertStore.openEvents(watch.id);
-  const ended = endedAlerts(open.filter((e) => e.listingKey), rows, target);
+  const open = (await ctx.priceAlertStore.openEvents(watch.id)).filter((e) => e.listingKey);
+  const ended = [...endedAlerts(open, rows, target), ...endedQuestions(open, rows, target, plausible, product, seenKeys)];
 
   // 9. Write.
   const writes = rows.filter((r) => r._changed).map(({ _changed, current, values, ...r }) => r);

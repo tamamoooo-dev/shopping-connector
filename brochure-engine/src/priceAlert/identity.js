@@ -298,6 +298,17 @@ const CONFLICT_GROUPS = Object.freeze({
     corn: ['زيت الذره', 'زيت ذره', 'corn oil'],
     soy: ['صويا', 'soybean oil', 'soya'],
   },
+  // Paper and wipes by use (2026-12-08). Counted per piece, napkins, wipes
+  // and toilet rolls looked like a kitchen-roll deal, and the judge split on
+  // every one. Bare words only: "للمطبخ" / "الطاولة" describe where a product
+  // is used, not what it is.
+  use: {
+    kitchen: ['مطبخ', 'kitchen'],
+    toilet: ['تواليت', 'حمام', 'toilet', 'bathroom', 'bath tissue'],
+    facial: ['وجه', 'facial', 'face tissue', 'face tissues'],
+    table: ['طاولة', 'سفرة', 'napkin', 'napkins', 'serviette', 'serviettes'],
+    wet: ['مبلل', 'مبللة', 'wipes', 'wet wipe'],
+  },
 });
 const FOLDED_GROUPS = Object.entries(CONFLICT_GROUPS).map(([group, values]) => [
   group, Object.entries(values).map(([value, phrases]) => [value, phrases.map(foldPhrase)]),
@@ -349,6 +360,21 @@ function listingBrand(listing) {
     if (resolved.brand_id) return resolved;
   }
   return null;
+}
+
+// The listing names the watched brand itself: in its brand field or its
+// title, in any spelling the lexicon knows. A product without a brand is
+// named by anything. Questions need it (§7.5): asked about a listing that
+// names no brand, the owner could only guess, as the judge did (2026-12-07,
+// "same brand, kitchen wipes" for an Amazon title that names none).
+export function namesBrand(listing, product) {
+  const tokens = brandTokens(product);
+  if (!product.brand?.id && !tokens.size) return true;
+  const own = listingBrand(listing);
+  if (own && product.brand?.id && own.brand_id === product.brand.id) return true;
+  const said = coreTokens(`${listingText(listing)} ${listing.brand || ''} ${listing.brandEn || ''}`);
+  for (const t of tokens) if (said.has(t)) return true;
+  return false;
 }
 
 // What the text itself proves is another product: { code, detail } or null.

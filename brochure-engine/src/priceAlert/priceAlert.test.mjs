@@ -5,9 +5,12 @@
 import assert from 'node:assert/strict';
 import { plausibility, readQuantity, valueOf } from './quantity.js';
 import {
-  VERDICT, buildProduct, carryKey, combineVotes, judgedVerdict, legacyKey, listingKey, parseJudgeReply, ruleVerdict,
+  VERDICT, buildProduct, carryKey, combineVotes, conflictWith, judgedVerdict, legacyKey, listingKey, namesBrand,
+  parseJudgeReply, ruleVerdict,
 } from './identity.js';
-import { decideRound, endedAlerts, questionsFrom, alertId } from './decide.js';
+import {
+  alertId, bestOf, decideRound, endedAlerts, endedQuestions, plausibilityOf, questionsFrom,
+} from './decide.js';
 import { createMemoryPriceAlertStore } from './store.js';
 import { sweepWatch } from './sweep.js';
 import { flyerPass, minuteTick, runPass, runRound } from './schedule.js';
@@ -151,7 +154,7 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
     { key: 'a', verdict: VERDICT.UNSURE, value: 3, current: true, askedAt: 'x' },
     { key: 'o', verdict: VERDICT.UNSURE, value: 3, current: true, verdictBy: 'owner' },
     { key: 'h', verdict: VERDICT.UNSURE, value: 9, current: true },
-    { key: 'l', verdict: VERDICT.MATCH, value: 1, current: true },
+    { key: 'l', verdict: VERDICT.MATCH, value: 2, current: true },
     { key: 'p', verdict: VERDICT.MATCH, value: null, values: [2, 4], valueNote: 'pack_conflict', current: true },
     { key: 'q', verdict: VERDICT.MATCH, value: null, values: [2, 6], valueNote: 'pack_conflict', current: true },
   ];
@@ -179,6 +182,83 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   const raised = [{ id: 'r1', kind: 'lower', listingKey: 'lulu', targetEach: 5.4 }];
   eq(endedAlerts(raised, [{ key: 'lulu', verdict: VERDICT.MATCH, value: 4.75 }], 4.5), [], 'a target change does not end an offer that is still there');
   eq(endedAlerts(raised, [{ key: 'lulu', verdict: VERDICT.MATCH, value: 5.6 }], 4.5), ['r1'], 'it ends above the target it was raised under');
+}
+
+// Questions worth answering (live 2026-12-07: 6 of the first 10 were noise):
+// the listing names the watched brand; never under a quarter of the target;
+// paper by use; near the owner's target is not "too low"; the owner's yes
+// lets a low value alert; an open question ends once it no longer applies.
+{
+  const uno = buildProduct({ listing: { id: 'U1', name: 'أونو مناديل مطبخ 12×28 عبوة 10+2 مجانًا 12 قطعة', brand: 'أونو', price: 31.99 }, provider: 'panda' });
+  eq(uno.brand?.id, 'uno', 'the Uno reference resolves its brand');
+
+  const use = (name, brand = 'Uno') => conflictWith({ name, brand }, uno)?.detail || null;
+  eq(use('مناديل طاولة', 'أونو'), 'use: table ≠ kitchen', 'table napkins are not kitchen rolls');
+  eq(use('Baby Pure Water Wipes'), 'use: wet ≠ kitchen', 'baby wipes are not kitchen rolls');
+  eq(use('Plus Toilet Tissue 2 Ply'), 'use: toilet ≠ kitchen', 'toilet tissue is not kitchen rolls');
+  eq(use('Uno Facial Tissues 3 Ply'), 'use: facial ≠ kitchen', 'face tissue is not kitchen rolls');
+  eq(use('Uno Kitchen Roll / Maxi Roll / Toilet Roll'), null, 'a flyer naming kitchen AND toilet rolls is left to the judge');
+  eq(use('UNO KITCHEN TOWEL 28 CM, 6 + 2 ROLLS'), null, 'a kitchen towel stays');
+  eq(use('اونو مناشف  للمطبخ 8لفات'), null, '"for the kitchen" describes a use: never a veto');
+  eq(use('مناديل مطبخ للتنظيف وازالة الشحوم، مثالية لسطح الطاولة والمواقد', null), null, '"the table" in a description is no type');
+  eq(conflictWith({ name: 'Almarai Long Life Full Fat Milk 1L Kitchen Pack' }, product), null, 'a product that names no use is never vetoed by one');
+
+  eq(namesBrand({ name: 'مناديل تنظيف المطبخ - 80 قطعة', brand: null }, uno), false, 'an Amazon title naming no brand does not name Uno');
+  eq(namesBrand({ name: 'Uno Kitchen Roll / Maxi Roll / Toilet Roll', brand: 'Uno' }, uno), true, 'a flyer naming Uno does');
+  eq(namesBrand({ name: 'مناديل مطبخ 6 رول من اونو', brand: null }, uno), true, 'so does an Arabic title alone');
+  eq(namesBrand({ name: 'anything' }, { ...uno, brand: null }), true, 'a product without a brand is named by anything');
+
+  // Uno's matched values per roll (production 2026-12-08): median 2.63, so
+  // a 1.20 deal on a 1.25 target was "too low" and could never alert.
+  const peers = [1.499, 1.499, 1.749, 2.061, 2.625, 2.666, 2.781, 2.996, 3.195].map((value, i) => ({ key: `m${i}`, verdict: VERDICT.MATCH, value }));
+  const at = (value, target = 1.25, rows = peers) => plausibilityOf([...rows, { key: 'x', verdict: VERDICT.MATCH, value }], { target }).get('x');
+  eq([at(1.2, null), at(1.2), at(0.9), at(0.3)], ['low', 'ok', 'low', 'low'], 'within 15% under the owner\'s target is never too low; under a quarter of it always is');
+  eq([at(0.2, 1.25, []), at(1.0, 1.25, [])], ['low', null], 'too few peers for the median: only "under a quarter" applies');
+  const lowRows = [
+    { key: 'j', verdict: VERDICT.MATCH, verdictBy: 'judge', value: 0.8 },
+    { key: 'o', verdict: VERDICT.MATCH, verdictBy: 'owner', value: 0.9 },
+  ];
+  eq(bestOf(lowRows, new Map([['j', 'low'], ['o', 'low']]))?.key, 'o', 'a value too low to trust alerts once the owner said yes, never on the judge\'s word');
+
+  const asked = (rows, plausible = new Map()) => questionsFrom(rows, 1.25, plausible, uno).map((x) => [x.row.key, x.why]);
+  eq(asked([
+    { key: 'amazon', verdict: VERDICT.UNSURE, value: 0.89, name: 'مناديل مطبخ للتنظيف وازالة الشحوم 40 قطعة', brand: null },
+    { key: 'lulu', verdict: VERDICT.UNSURE, value: 0.83, name: 'Uno Kitchen Roll / Maxi Roll / Toilet Roll', brand: 'Uno' },
+    { key: 'tiny', verdict: VERDICT.UNSURE, value: 0.05, name: 'Uno Tissues', brand: 'Uno' },
+  ]), [['lulu', 'identity']], 'an unsure listing is asked about only when it names the brand, never under a quarter of the target');
+  eq(asked([{ key: 'm', verdict: VERDICT.MATCH, value: 0.9, name: 'Kitchen Towels', brand: null }], new Map([['m', 'low']])),
+    [['m', 'too_low']], 'a matched listing too low to trust is asked about whatever its title says');
+
+  const named = { name: 'Uno Kitchen Roll', brand: 'Uno', askedAt: '2026-12-07T16:00:00Z' };
+  const open = [
+    { id: 'q-gone', kind: 'question', listingKey: 'gone' },
+    { id: 'q-still', kind: 'question', listingKey: 'still' },
+    { id: 'q-rejected', kind: 'question', listingKey: 'rejected' },
+    { id: 'q-up', kind: 'question', listingKey: 'up' },
+    { id: 'q-failed', kind: 'question', listingKey: 'failed' },
+    { id: 'q-missed', kind: 'question', listingKey: 'missed' },
+    { id: 'q-nobrand', kind: 'question', listingKey: 'nobrand' },
+    { id: 'q-owner', kind: 'question', listingKey: 'owner' },
+    { id: 'a-alert', kind: 'target', listingKey: 'rejected' },
+  ];
+  const rows = [
+    { key: 'still', verdict: VERDICT.UNSURE, value: 0.9, ...named },
+    { key: 'rejected', verdict: VERDICT.REJECT, value: 0.9, ...named },
+    { key: 'up', verdict: VERDICT.UNSURE, value: 1.4, ...named },
+    { key: 'failed', verdict: VERDICT.UNSURE, value: 0.9, current: false, missingRounds: 0, ...named },
+    { key: 'missed', verdict: VERDICT.UNSURE, value: 0.9, current: false, missingRounds: 2, ...named },
+    { key: 'nobrand', verdict: VERDICT.UNSURE, value: 0.9, name: 'مناديل مطبخ', brand: null, askedAt: named.askedAt },
+    { key: 'owner', verdict: VERDICT.MATCH, verdictBy: 'owner', value: 0.9, ...named },
+  ];
+  eq(endedQuestions(open, rows, 1.25, new Map(), uno), ['q-gone', 'q-rejected', 'q-up', 'q-missed', 'q-nobrand', 'q-owner'],
+    'an open question ends once gone, settled, above the target or no longer worth asking; a failed store keeps it');
+  // A sweep that did not look at the listing (a flyers-only pass, the look
+  // after an answer) holds its question to the value it was asked with: a
+  // pack read two ways keeps no readings between sweeps.
+  const packRow = { key: 'pack', verdict: VERDICT.MATCH, valueNote: 'pack_conflict', value: null, values: [], ...named };
+  const packQ = [{ id: 'q-pack', kind: 'question', listingKey: 'pack', value: 1.1 }];
+  eq(endedQuestions(packQ, [packRow], 1.25, new Map(), uno, new Set()), [], 'not looked at: its question stays');
+  eq(endedQuestions(packQ, [packRow], 1.25, new Map(), uno, new Set(['pack'])), ['q-pack'], 'looked at with no value left: it ends');
 }
 
 // --- 4. one watch's life on the memory store -----------------------------------------
@@ -373,6 +453,26 @@ const flyerRow = (id, price) => ({
   r = await sweepWatch(ctx, await store.getWatch('w1'), { mode: 'round', now: new Date('2026-12-07T08:00:00Z') });
   eq((await store.listListings('w1')).find((x) => x.listingId === 'D1').verdictBy, 'owner', 'the owner verdict carries through rounds');
   ok(!calls.judged.slice(judgedBefore).includes('D1'), 'the owner-answered listing is never judged again');
+}
+
+// An open question ends on its own in the next sweep that no longer finds
+// it worth asking (2026-12-08); it is never asked again.
+{
+  const { ctx, listings } = world();
+  const store = ctx.priceAlertStore;
+  const t0 = new Date('2026-12-07T04:00:00Z');
+  await store.createWatch({ id: 'wq', profileId: PROFILE_A, createdAt: t0.toISOString(), product, targetEach: 4.5 });
+  const r1 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'index', now: t0 });
+  eq(r1.asked.length, 1, 'the unsure Danube listing at 3.50 is asked about');
+  await store.updateWatch('wq', { stateJson: JSON.stringify(r1.state), seedPending: false });
+  listings.danube[0].price = 5;
+  const r2 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', now: new Date('2026-12-07T05:00:00Z') });
+  eq(r2.ended, r1.asked, 'above the target now: its question ends');
+  eq((await store.openEvents('wq')).filter((e) => e.kind === 'question'), [], 'and is no longer open');
+  await store.updateWatch('wq', { stateJson: JSON.stringify(r2.state) });
+  listings.danube[0].price = 3.5;
+  const r3 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', now: new Date('2026-12-07T06:00:00Z') });
+  eq(r3.asked, [], 'back at 3.50 it is not asked twice');
 }
 
 // The same maker's other item: another barcode on ONE item stops at unsure

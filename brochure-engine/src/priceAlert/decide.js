@@ -10,11 +10,13 @@
 
 import { normalizeText } from '../matching.js';
 import { plausibility } from './quantity.js';
-import { VERDICT } from './identity.js';
+import { VERDICT, namesBrand } from './identity.js';
 
 export const EPS = 0.005;          // half a halala: 4.1667 at a 4.1667 target is a hit
 export const LOWER_STEP = 0.05;    // a further 5% drop within an episode
 export const GONE_AFTER_MISSED = 2; // rounds an `ok` store must miss a listing
+export const FAR_BELOW = 0.25;     // under a quarter of the target: another product or a misread count
+export const NEAR_TARGET = 0.85;   // within 15% under the owner's own target is never "too low"
 
 export function dealKey({ store, name, price }) {
   return `${store || ''}|${normalizeText(name || '').slice(0, 120)}|${Number(price).toFixed(2)}`;
@@ -29,20 +31,33 @@ export function fnv(text) {
 
 // Plausibility over the matched values (§6.1). Mutates nothing; returns
 // Map(key → 'ok'|'high'|'low'|null). `baseline` = the reference's own value.
-export function plausibilityOf(rows, { baseline = null } = {}) {
+// The owner's target bounds "too low" both ways: a value within 15% under it
+// is what the owner asked for, even where the median sits far above it (Uno
+// 2026-12-08: target 1.25, median 2.63, so every deal was "too low"); one
+// under a quarter of it is never the product at a real price, whatever the
+// peers say, even with too few of them for the median.
+export function plausibilityOf(rows, { baseline = null, target = null } = {}) {
   const peers = rows.filter((r) => r.verdict === VERDICT.MATCH && Number.isFinite(r.value)).map((r) => r.value);
   if (Number.isFinite(baseline)) peers.push(baseline);
+  const line = Number.isFinite(target) && target > 0 ? target : null;
   const out = new Map();
-  for (const r of rows) out.set(r.key, Number.isFinite(r.value) ? plausibility(r.value, peers) : null);
+  for (const r of rows) {
+    if (!Number.isFinite(r.value)) { out.set(r.key, null); continue; }
+    let p = plausibility(r.value, peers);
+    if (line != null && r.value > 0 && r.value < line * FAR_BELOW) p = 'low';
+    else if (line != null && p === 'low' && r.value >= line * NEAR_TARGET - EPS) p = 'ok';
+    out.set(r.key, p);
+  }
   return out;
 }
 
 // A row may be the deal: matched, valued, plausible, not out of stock, and
-// seen in this sweep (or kept while its store failed).
+// seen in this sweep (or kept while its store failed). A value too low to
+// trust stands once the owner has looked at the listing and said yes (§7.5).
 export function eligible(row, plausible = null) {
   return row.verdict === VERDICT.MATCH && Number.isFinite(row.value) && row.value > 0
     && row.inStock !== false && row.current !== false
-    && plausible !== 'high' && plausible !== 'low';
+    && plausible !== 'high' && (plausible !== 'low' || row.verdictBy === 'owner');
 }
 
 export function bestOf(rows, plausible = new Map()) {
@@ -124,22 +139,54 @@ export function questionId(watchId, key) {
   return `q_${watchId}_${fnv(key)}`;
 }
 
-// Listings worth asking about (§7.5): unsure, or a value too low to trust,
-// or two pack readings — whose most CAUTIOUS value is at or below the target.
-// Never a listing already asked (`askedAt`) or answered by the owner.
-export function questionsFrom(rows, target, plausible = new Map()) {
+// Whether a listing is worth asking about now (§7.5): unsure, or a value too
+// low to trust, or two pack readings — whose most CAUTIOUS value is at or
+// below the target, so that a yes could alert. Never the owner's own; never
+// one under a quarter of the target (another product or a misread count);
+// an unsure one only when the listing names the watched brand itself.
+// → { value, why } | null
+export function questionOf(r, target, plausible = new Map(), product = null) {
+  if (r.verdictBy === 'owner' || r.current === false || r.inStock === false) return null;
+  const cautious = Array.isArray(r.values) && r.values.length ? Math.max(...r.values) : r.value;
+  if (!Number.isFinite(cautious) || cautious > target + EPS || cautious < target * FAR_BELOW) return null;
+  const low = plausible.get(r.key) === 'low';
+  const unsure = r.verdict === VERDICT.UNSURE;
+  const conflict = r.verdict === VERDICT.MATCH && r.valueNote === 'pack_conflict';
+  if (!unsure && !(r.verdict === VERDICT.MATCH && low) && !conflict) return null;
+  if (unsure && product && !namesBrand({ name: r.name, brand: r.brand }, product)) return null;
+  return { value: cautious, why: unsure ? 'identity' : low ? 'too_low' : 'pack' };
+}
+
+// Listings to ask about in this sweep: worth asking and never asked before
+// (`askedAt`): each listing key is asked once.
+export function questionsFrom(rows, target, plausible = new Map(), product = null) {
   const out = [];
   for (const r of rows) {
-    if (r.askedAt || r.verdictBy === 'owner' || r.current === false || r.inStock === false) continue;
-    const cautious = Array.isArray(r.values) && r.values.length ? Math.max(...r.values) : r.value;
-    if (!Number.isFinite(cautious) || cautious > target + EPS) continue;
-    const low = plausible.get(r.key) === 'low';
-    const unsure = r.verdict === VERDICT.UNSURE;
-    const conflict = r.verdict === VERDICT.MATCH && r.valueNote === 'pack_conflict';
-    if (!unsure && !(r.verdict === VERDICT.MATCH && low) && !conflict) continue;
-    out.push({ row: r, value: cautious, why: unsure ? 'identity' : low ? 'too_low' : 'pack' });
+    if (r.askedAt) continue;
+    const q = questionOf(r, target, plausible, product);
+    if (q) out.push({ row: r, ...q });
   }
   return out.sort((a, b) => a.value - b.value);
+}
+
+// Open questions no longer worth asking: the listing gone (an `ok` store
+// missed it twice) or forgotten, settled by a rule or the owner, out of
+// stock, or above the target now. A listing its failed store could not
+// show this time keeps its question. `seen` = the keys this sweep looked at
+// (null: all): one it did not look at has no fresh readings (a pack read
+// two ways keeps none), so it is held to the value it was asked with.
+export function endedQuestions(openQuestions, rows, target, plausible = new Map(), product = null, seen = null) {
+  const ended = [];
+  for (const q of openQuestions) {
+    if (q.kind !== 'question') continue;
+    const row = rows.find((r) => r.key === q.listingKey);
+    if (!row) { ended.push(q.id); continue; }
+    if (row.current === false && !(row.missingRounds >= GONE_AFTER_MISSED)) continue;
+    const fresh = !seen || seen.has(row.key);
+    const held = fresh || Number.isFinite(row.value) ? row : { ...row, value: q.value };
+    if (!questionOf(held, target, plausible, product)) ended.push(q.id);
+  }
+  return ended;
 }
 
 // Open alerts whose deal has ended: its listing gone (an `ok` store missed it

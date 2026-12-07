@@ -99,7 +99,12 @@ site moves and duplicate flyer tiles reuse one verdict:
    owner-confirmed listing → match. A barcode only ever proves; it never
    disproves.
 6. **Conflict:** a stated attribute differs: brand, bundle, fat, freshness,
-   dairy, medium, oil, flavour → reject.
+   dairy, medium, oil, use (paper and wipes: kitchen, toilet, facial, table,
+   wet), flavour → reject. A listing that states two values of a group (a flyer
+   naming kitchen AND toilet rolls) is no conflict. Use words count bare only:
+   "للمطبخ" (for the kitchen) describes where a product is used, not what it
+   is. Measured 2026-12-08 on the 2,280 live listings: 53 tissue listings
+   rejected, 45 of them already rejected by the judge, 0 matches vetoed.
 7. **Assortment:** a "/", "or", "assorted" or "selected" price of the same brand
    and type → **unsure** (never a match).
 8. **Agreement (new, deterministic):** match only when all hold:
@@ -149,8 +154,16 @@ reference's own value included.
   the size").
 - **Too low:** a value under 0.55× the baseline is never an alert. If it is under
   the target, it becomes a **question** ("check the picture"). Example: a flyer
-  that read "2 × (4x1L)" for 15.99.
-- Fewer than 3 values → the guard is not applied.
+  that read "2 × (4x1L)" for 15.99. Once the owner says yes, the value stands
+  and alerts like any other.
+- **The owner's target bounds "too low" both ways:**
+  - a value within 15% under the target (≥ 0.85× target) is never too low: it is
+    what the owner asked for. Uno, 2026-12-08: target 1.25 a roll, median 2.63,
+    so every deal at the target was "too low" and could never alert;
+  - a value under a quarter of the target is always too low and never asked
+    about: it is another product or a misread count (Tamimi table napkins at
+    0.05 "a piece" on a kitchen-roll watch).
+- Fewer than 3 values → the median is not applied; the quarter-of-target line is.
 
 ## 7. When the owner hears
 
@@ -188,9 +201,19 @@ The tab shows "ended" instead of pretending the deal is still on.
 An unsure listing, or a too-low value (§6.1), whose value is at or below the
 target becomes a question. Each listing key is asked once.
 
+- **An unsure listing must name the watched brand itself** (its brand field or
+  its title, any spelling the lexicon knows) when the product has a brand. The
+  judge guessed "same brand" for Amazon titles that name none; the owner could
+  only guess too. The first live questions (2026-12-07) were 6 noise in 10.
+- **Never under a quarter of the target** (§6.1).
 - **Yes** → the listing becomes a match; if it is the best deal, the normal
-  target alert follows.
+  target alert follows, even for a value too low to trust.
 - **No** → the listing is rejected.
+- **An open question ends on its own** once it no longer applies: the listing is
+  gone (an `ok` store missed it twice) or forgotten, settled by a rule or by the
+  owner on the listings screen, out of stock, above the target, or no longer
+  worth asking under the rules above. A store that failed keeps it open. It is
+  never asked again.
 
 Questions are listed first on the card and counted on the badge. Every other
 unsure listing stays in "Not decided" and is never pushed.
