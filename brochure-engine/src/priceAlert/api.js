@@ -205,7 +205,9 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
       watches: watches.map((w) => watchView(w)),
       alerts,
       questions,
-      unseen: alerts.filter((a) => !a.seen).length + questions.length,
+      // The badge counts what can still be acted on: a deal that is still on,
+      // or a question. An ended alert stays marked new in the list, uncounted.
+      unseen: alerts.filter((a) => !a.seen && !a.endedAt).length + questions.length,
       max: MAX_PER_PROFILE,
       push: Boolean(vapidPublicKey(env)),
     });

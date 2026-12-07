@@ -358,6 +358,14 @@ const flyerRow = (id, price) => ({
   res = await call('GET', '/price-alerts', PROFILE_A);
   body = await res.json();
   eq(body.questions.length, 0, 'the answered question is gone');
+  // The badge counts what can still be acted on: an ended alert (a migrated
+  // v4 one, a deal that ended unseen) is listed as new but not counted.
+  const unseenBefore = body.unseen;
+  await store.insertEvents([{ id: 'a_old_v4', watchId: 'w1', profileId: PROFILE_A, kind: 'target', value: 5, price: 5, targetEach: 4.5, currency: 'SAR', observedAt: '2026-10-01T04:00:00Z', endedAt: '2026-10-01T04:00:00Z', note: 'v4' }]);
+  res = await call('GET', '/price-alerts', PROFILE_A);
+  body = await res.json();
+  eq([body.alerts.some((a) => a.id === 'a_old_v4' && !a.seen), body.unseen], [true, unseenBefore], 'an ended alert is listed as new, not counted on the badge');
+  await store.hideEvent(PROFILE_A, 'a_old_v4');
   const d1 = (await store.listListings('w1')).find((x) => x.listingId === 'D1');
   eq([d1.verdict, d1.verdictBy], ['match', 'owner'], 'owner verdict wins');
   // A later round keeps the owner's verdict whatever the judge would say.

@@ -145,7 +145,7 @@ INSERT OR IGNORE INTO price_alerts
   (id, profile_id, created_at, updated_at, status, product_json, target_each,
    currency, close_pct, search_extra, state_json, checked_at, index_state,
    index_due_at, index_passes, seed_pending, legacy_json)
-SELECT w.id, w.profile_id, COALESCE(w.created_at, w.updated_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+SELECT w.id, w.profile_id, COALESCE(w.created_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')),
        strftime('%Y-%m-%dT%H:%M:%fZ','now'),
        CASE WHEN w.active = 1 THEN 'active' ELSE 'paused' END,
        w.reference_json,
@@ -171,7 +171,10 @@ INSERT OR IGNORE INTO price_alert_listings
    first_seen_at, last_seen_at, missing_rounds, in_stock)
 SELECT l.watch_id, 'id:' || lower(l.store) || ':' || l.listing_id, NULL, l.store,
        CASE WHEN l.source = 'flyer' THEN 'flyer' WHEN l.source = 'browser' THEN 'browser' ELSE 'online' END,
-       l.listing_id, l.name, l.brand, l.size_text, l.link, l.image, l.barcodes,
+       -- v4 kept barcode keys comma-joined; v5 keeps a JSON array.
+       l.listing_id, l.name, l.brand, l.size_text, l.link, l.image,
+       CASE WHEN l.barcodes IS NULL OR trim(l.barcodes) = '' THEN NULL
+            ELSE '["' || replace(replace(trim(l.barcodes), ' ', ''), ',', '","') || '"]' END,
        l.item_value, l.item_unit, l.pack_count, l.last_price, l.last_value,
        l.verdict, 'owner', CASE WHEN l.verdict = 'match' THEN 'owner_yes' ELSE 'owner_no' END,
        l.verdict_reason, l.first_seen_at, l.last_seen_at, l.missing_rounds, l.in_stock
@@ -199,5 +202,5 @@ SELECT a.id, a.watch_id, p.profile_id,
 --    watch, twice). Marked, never deleted; their `seen` flag is untouched.
 UPDATE price_alert_events
    SET status = 'doubtful', note = 'v4 · checked 2026-12-07: another item size'
- WHERE id IN ('a_e014e790cc', 'a_wr_4932b9e772e3a5d2', 'a_wr_2b20045069dae8e2')
+ WHERE id IN ('a_e014e790cc', 'a_wr_4932b9e772e3a5d2_target', 'a_wr_2b20045069dae8e2_target')
    AND status IS NULL;
