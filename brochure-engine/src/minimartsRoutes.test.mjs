@@ -27,7 +27,7 @@ const PAGES = {
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url) => {
-  const user = decodeURIComponent(String(url).split('/add/')[1] || '');
+  const user = decodeURIComponent(String(url).split('/@')[1] || '');
   return PAGES[user] ? new Response(PAGES[user], { status: 200 }) : new Response('', { status: 404 });
 };
 

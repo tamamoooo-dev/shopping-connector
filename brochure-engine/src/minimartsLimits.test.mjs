@@ -47,7 +47,7 @@ const snapEntry = (id, kind, iso, url) => ({
   snapUrls: { mediaUrl: url, mediaPreviewUrl: { value: `${url}-cover` } },
 });
 const fetchFor = (state) => async (url) => {
-  if (url.startsWith('https://www.snapchat.com/add/')) {
+  if (url.startsWith('https://www.snapchat.com/@')) {
     return new Response(pageHtml({
       userProfile: { $case: 'publicProfileInfo', publicProfileInfo: { title: 'بشائر العروض', profilePictureUrl: 'https://p/pic.jpg' } },
       story: { snapList: state.story },

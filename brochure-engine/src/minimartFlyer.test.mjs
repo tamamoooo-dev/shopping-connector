@@ -208,7 +208,7 @@ try {
     media: { 'https://cdn/flyer': new Uint8Array([...fakeMp4(6.2), ...enc('video')]), 'https://p/viva.jpg': enc('PIC:viva') },
   };
   const fetchImpl = async (url) => {
-    if (url.startsWith('https://www.snapchat.com/add/')) {
+    if (url.startsWith('https://www.snapchat.com/@')) {
       return new Response(pageHtml({ userProfile: profile, story: null, spotlightHighlights: state.spotlight }), { status: 200 });
     }
     return state.media[url] ? new Response(state.media[url], { status: 200 }) : new Response('', { status: 404 });

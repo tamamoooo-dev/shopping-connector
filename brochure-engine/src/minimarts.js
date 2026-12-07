@@ -4,10 +4,11 @@
 //
 // HOW IT WORKS (measured 2026-11-04, see HISTORY §69):
 //   • The owner adds a shop by its Snapchat link. Only a Public Profile works:
-//     its page (snapchat.com/add/<user>) carries the story's snaps in
-//     __NEXT_DATA__, one media URL per snap. No account, no login, no app —
-//     the same page anyone's browser gets. A personal account shows no story
-//     there (`not_public`) and cannot be followed.
+//     its page (snapchat.com/@<user>) carries the story's snaps, one media
+//     URL per snap (since 2026-12-04 in the page's React flight data, before
+//     that in __NEXT_DATA__: parseProfilePage reads both). No account, no
+//     login, no app — the same page anyone's browser gets. A personal account
+//     shows no story there (`not_public`) and cannot be followed.
 //   • Each shop's page is read every SHOP_CHECK_MS on the */2 tick (a story
 //     lasts 24 h, so nothing posted is missed). A snap is queued once, by id.
 //   • A PHOTO snap is read twice by ministral-14b (T=0.3); a price both
@@ -184,8 +185,10 @@ export async function resolveShopLink(input, { fetchImpl = fetch } = {}) {
   return next?.username || null;
 }
 
+// The profile page itself (snapchat.com/add/<user> has answered with a 308 to
+// it since 2026-12-04).
 export function profileUrl(username) {
-  return `https://www.snapchat.com/add/${encodeURIComponent(username)}`;
+  return `https://www.snapchat.com/@${encodeURIComponent(username)}`;
 }
 
 // --- the public profile page ---------------------------------------------------------
@@ -198,14 +201,176 @@ function valueOf(field) {
   return field;
 }
 
+// --- the page since 2026-12-04 (React flight data) --------------------------------------
+// Snapchat moved profiles to a Next.js App Router page: no __NEXT_DATA__ (every
+// check from 2026-12-04 ~18:30 UTC to 2026-12-07 said "no page data (HTTP
+// 200)", so no snap reached either reader). The data now rides in the
+// strings the page pushes with `self.__next_f.push([1,"…"])`; joined, they
+// are rows "<hex id>:<payload>": JSON up to the end of the line, or a text
+// "T<hex length>,<that many UTF-8 bytes>" with NO line end after it (so rows
+// are read by bytes, not split on lines). Measured on 5 shops, 2026-12-07:
+//   • ProfileView's props { username, variant, publicProfile }: a Public
+//     Profile has `publicProfile` (title, address, profilePictureUrl,
+//     activeStory); no variant = no such account (the page's own rule:
+//     data-variant "unavailable"). A "public" variant with no publicProfile
+//     is a business shown in the simplified view (mazaya.t): no story there,
+//     the same as the old page said for it; any other variant without one is
+//     a personal account.
+//   • The story is the `playback` of kind 'story' whose items hold
+//     activeStory.lastSnapId (the entry the story ring opens). Its items are
+//     { kind: 'image' | 'video', id, src, posterSrc? }; the ids are the same
+//     snap ids as before, so a snap already queued is not queued again.
+//     Other story playbacks on the page are saved Highlights: never read
+//     (they never were).
+//   • An item has no time: the id carries it (snapIdPostedAt).
+//   • Spotlight entries carry no media on this page (empty playbacks), so a
+//     FLYER shop (unused since 2026-12-04) gets no Spotlight videos here.
+const FLIGHT_PUSH = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+
+const COLON = 0x3a;
+const COMMA = 0x2c;
+const LINE_END = 0x0a;
+const TEXT_ROW = 0x54; // 'T'
+const HEX_ID = /^[0-9a-f]+$/;
+
+// The JSON rows of the page, in order (text and other rows skipped).
+export function flightRows(html) {
+  let flight = '';
+  for (const m of String(html || '').matchAll(FLIGHT_PUSH)) {
+    try {
+      flight += JSON.parse(m[1]);
+    } catch {
+      /* not a plain string: skipped */
+    }
+  }
+  const bytes = new TextEncoder().encode(flight);
+  const decoder = new TextDecoder();
+  const rows = [];
+  let at = 0;
+  while (at < bytes.length) {
+    const colon = bytes.indexOf(COLON, at);
+    const lineEnd = bytes.indexOf(LINE_END, at);
+    if (colon < 0) break;
+    // Not "<hex id>:" before the line ends: not a row start; the next line.
+    if ((lineEnd >= 0 && lineEnd < colon) || !HEX_ID.test(decoder.decode(bytes.subarray(at, colon)))) {
+      if (lineEnd < 0) break;
+      at = lineEnd + 1;
+      continue;
+    }
+    const start = colon + 1;
+    if (bytes[start] === TEXT_ROW) {
+      const comma = bytes.indexOf(COMMA, start);
+      const length = comma < 0 ? NaN : parseInt(decoder.decode(bytes.subarray(start + 1, comma)), 16);
+      if (Number.isFinite(length)) {
+        at = comma + 1 + length;
+        continue;
+      }
+    }
+    const end = bytes.indexOf(LINE_END, start);
+    const body = decoder.decode(bytes.subarray(start, end < 0 ? bytes.length : end));
+    if (body[0] === '[' || body[0] === '{') {
+      try {
+        rows.push(JSON.parse(body));
+      } catch {
+        /* an unreadable row */
+      }
+    }
+    if (end < 0) break;
+    at = end + 1;
+  }
+  return rows;
+}
+
+// Every object in the rows `test` accepts (depth-first, page order).
+function findObjects(rows, test) {
+  const found = [];
+  const stack = [rows];
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (!Array.isArray(node) && test(node)) found.push(node);
+    const children = Array.isArray(node) ? node : Object.values(node);
+    for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]);
+  }
+  return found;
+}
+
+// A snap id ends in two millisecond stamps, 6 bytes each (base64url, 8
+// characters); the second is when the snap was posted: on 2026-12-07,
+// rounded down to the second, it equalled the old page's timestampInSec on 3
+// stored offers, and it matched activeStory.postedAtMs (±1 ms) on the newest
+// snap of 3 shops. -> ISO time (whole seconds, as before) or null.
+const SNAP_ID_TIMES = /^[A-Za-z0-9_-]{22}AAg[A-Za-z0-9_-]{12}([A-Za-z0-9_-]{8})([A-Za-z0-9_-]{8})A*$/;
+const B64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const EARLIEST_SNAP_MS = Date.UTC(2024, 0, 1);
+export function snapIdPostedAt(id, nowMs = Date.now()) {
+  const match = SNAP_ID_TIMES.exec(String(id || ''));
+  if (!match) return null;
+  let ms = 0;
+  for (const ch of match[2]) ms = ms * 64 + B64URL.indexOf(ch);
+  if (ms < EARLIEST_SNAP_MS || ms > nowMs + 24 * 60 * 60 * 1000) return null;
+  return new Date(Math.floor(ms / 1000) * 1000).toISOString();
+}
+
+// Page HTML -> the same answer as the __NEXT_DATA__ page, or null when it is
+// not this page either.
+function parseFlightPage(html) {
+  if (!html.includes('self.__next_f')) return null;
+  const rows = flightRows(html);
+  const isProfile = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  const view = findObjects(rows, (o) => 'variant' in o && typeof o.username === 'string')[0];
+  const info = isProfile(view?.publicProfile)
+    ? view.publicProfile
+    : findObjects(rows, (o) => isProfile(o.publicProfile))[0]?.publicProfile;
+  if (!info) {
+    // React writes undefined as "$undefined".
+    const variant = typeof view?.variant === 'string' && view.variant !== '$undefined' ? view.variant : '';
+    if (variant === 'public') return { status: 'ok', profile: null, snaps: [], spotlight: [] };
+    if (variant) return { status: 'not_public', profile: null, snaps: [] };
+    return null;
+  }
+  const profile = {
+    title: info.title || info.username || null,
+    address: info.address || null,
+    picture: info.profilePictureUrl || null,
+  };
+  const active = info.activeStory && typeof info.activeStory === 'object' ? info.activeStory : null;
+  const stories = findObjects(rows, (o) => o.playback?.kind === 'story' && Array.isArray(o.playback.sequence?.items));
+  const story = active
+    ? stories.find((o) => o.playback.sequence.items.some((s) => s?.id === active.lastSnapId)) || stories.find((o) => 'href' in o && !('tile' in o))
+    : null;
+  // The page said there is a story but did not carry it (seen once: a page
+  // cut short): an error, so the shop is checked again soon, not in 2 h.
+  if (active && Number(active.snapCount) > 0 && !story) {
+    return { status: 'error', profile, snaps: [], error: 'story not in the page' };
+  }
+  const snaps = [];
+  for (const item of story?.playback.sequence.items || []) {
+    if (!item?.id || !item.src || (item.kind !== 'image' && item.kind !== 'video')) continue;
+    const id = String(item.id);
+    const lastMs = id === active?.lastSnapId ? Number(active.postedAtMs) : NaN;
+    snaps.push({
+      id,
+      mediaType: item.kind,
+      mediaUrl: item.src,
+      previewUrl: item.posterSrc || null,
+      postedAt: snapIdPostedAt(id) || (lastMs > 0 ? new Date(Math.floor(lastMs / 1000) * 1000).toISOString() : null),
+    });
+  }
+  return { status: 'ok', profile, snaps, spotlight: [] };
+}
+
 // HTTP status + page HTML -> { status, profile, snaps }. status: ok |
 // not_public | not_found | blocked | error.
 export function parseProfilePage(httpStatus, html) {
   if (httpStatus === 403 || httpStatus === 429) return { status: 'blocked', snaps: [] };
   if (httpStatus === 404) return { status: 'not_found', snaps: [] };
-  const match = NEXT_DATA.exec(String(html || ''));
+  const text = String(html || '');
+  const match = NEXT_DATA.exec(text);
   if (!match) {
-    if (CHALLENGE.test(String(html || ''))) return { status: 'blocked', snaps: [] };
+    const flight = parseFlightPage(text);
+    if (flight) return flight;
+    if (CHALLENGE.test(text)) return { status: 'blocked', snaps: [] };
     return { status: httpStatus >= 500 ? 'error' : 'not_found', snaps: [], error: `no page data (HTTP ${httpStatus})` };
   }
   let props;

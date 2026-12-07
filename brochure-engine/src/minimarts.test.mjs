@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {
   parseShopLink,
   parseProfilePage,
+  flightRows,
+  snapIdPostedAt,
   mp4DurationSec,
   frameTimes,
   pacedFrames,
@@ -80,6 +82,98 @@ assert.equal(parseProfilePage(429, '').status, 'blocked');
 assert.equal(parseProfilePage(200, '<html>cf-chl challenge</html>').status, 'blocked');
 assert.equal(parseProfilePage(404, '').status, 'not_found');
 assert.equal(parseProfilePage(200, pageHtml(publicProfile([]))).snaps.length, 0);
+
+// --- the page since 2026-12-04 (React flight data, no __NEXT_DATA__) --------------------
+// Real ids from t.sshoco: the second stamp in the id is when it was posted.
+const FLIGHT_IDS = {
+  egg: 'R38XrLDwQ5SH2jq-2SFujQAAgZmNqaGR0bnpnAaJCLD8bAaJCLDz8AAAAAA', // posted 2026-12-04T17:48:45Z
+  wafer: 'R38XrLDwQ5SH2jq-2SFujQAAgYmZqcHVtZHB4AaHfQYDeAaHewUTCAAAAAA', // posted 2026-11-15T10:29:30Z
+  newest: 'R38XrLDwQ5SH2jq-2SFujQAAgaWxjd3NndmFtAaJNa1_xAaJNa19HAAAAAA', // activeStory.postedAtMs 1796595212104
+};
+assert.equal(snapIdPostedAt(FLIGHT_IDS.egg), '2026-12-04T17:48:45.000Z');
+assert.equal(snapIdPostedAt(FLIGHT_IDS.wafer), '2026-11-15T10:29:30.000Z');
+assert.equal(snapIdPostedAt(FLIGHT_IDS.newest), new Date(Math.floor(1796595212104 / 1000) * 1000).toISOString());
+assert.equal(snapIdPostedAt('fdee4752-7a03-4006-9193-ee3ca18af721'), null); // a Highlight's id
+assert.equal(snapIdPostedAt(FLIGHT_IDS.egg, Date.UTC(2026, 10, 1)), null); // later than "now": not trusted
+assert.equal(snapIdPostedAt(''), null);
+
+// The page's rows, pushed as JS strings; a text row ("T<hex bytes>,…") has no
+// line end, so the row after it starts on the same line (mazaya.t's page).
+function flightHtml(rows) {
+  const flight = rows.map(([id, value]) => (typeof value === 'string'
+    ? `${id}:T${new TextEncoder().encode(value).length.toString(16)},${value}`
+    : `${id}:${JSON.stringify(value)}\n`)).join('');
+  const half = Math.floor(flight.length / 2);
+  return `<html><script>(self.__next_f=self.__next_f||[]).push([0])</script>${[flight.slice(0, half), flight.slice(half)]
+    .map((part) => `<script>self.__next_f.push([1,${JSON.stringify(part)}])</script>`).join('')}</html>`;
+}
+const storyEntry = (items) => ['$', '$L30', null, {
+  entry: { id: 'story', href: '/@t.sshoco', playback: { kind: 'story', sequence: { items, endedPolicy: 'advance', startIndex: 0 }, title: 'وقت التحليهـ', snapPathBase: '/@t.sshoco' } },
+  openAtSnapId: 'story',
+}];
+const highlight = ['$', '$L31', null, { items: [{ tile: { title: 'العيد' }, postedAtMs: 1790000000000, playback: { kind: 'story', sequence: { items: [{ kind: 'image', id: 'fdee4752-7a03-4006-9193-ee3ca18af721', src: 'https://cdn/old', dwellMs: 7000 }] } } }] }];
+const profileView = (publicProfile, variant = 'public') => ['$', '$L21', null, { username: 't.sshoco', variant, publicProfile, simplified: '$undefined' }];
+const flightProfile = (activeStory) => ({
+  username: 't.sshoco', title: 'وقت التحليهـ', address: 'الروابي', profilePictureUrl: 'https://p/pic.jpg', subscriberCount: 25300, activeStory,
+});
+
+{
+  const items = [
+    { kind: 'image', id: FLIGHT_IDS.egg, src: 'https://cdn/egg?mo=x&uc=75', dwellMs: 7000 },
+    { kind: 'video', id: FLIGHT_IDS.wafer, src: 'https://cdn/wafer.mp4', posterSrc: 'https://cdn/wafer-cover' },
+    { kind: 'lens', id: 'x', src: 'https://cdn/x' },
+    { kind: 'image', id: FLIGHT_IDS.newest, src: 'https://cdn/newest' },
+  ];
+  const active = { lastSnapId: FLIGHT_IDS.newest, snapCount: 3, postedAtMs: 1796595212104 };
+  const page = parseProfilePage(200, flightHtml([
+    ['1e', 'data:image/svg+xml;base64,PHN2Zz4= ✓ نص'], // a text row right before the profile, no line end
+    ['20', profileView(flightProfile(active))],
+    ['22', storyEntry(items)],
+    ['3a', highlight],
+  ]));
+  assert.equal(page.status, 'ok');
+  assert.deepEqual(page.profile, { title: 'وقت التحليهـ', address: 'الروابي', picture: 'https://p/pic.jpg' });
+  assert.deepEqual(page.snaps.map((s) => [s.id, s.mediaType]), [[FLIGHT_IDS.egg, 'image'], [FLIGHT_IDS.wafer, 'video'], [FLIGHT_IDS.newest, 'image']]);
+  assert.equal(page.snaps[0].mediaUrl, 'https://cdn/egg?mo=x&uc=75');
+  assert.equal(page.snaps[0].postedAt, '2026-12-04T17:48:45.000Z');
+  assert.equal(page.snaps[1].previewUrl, 'https://cdn/wafer-cover');
+  assert.equal(page.snaps[0].previewUrl, null);
+  assert.deepEqual(page.spotlight, []);
+  // The story found by its last snap, wherever the page puts it.
+  const moved = parseProfilePage(200, flightHtml([
+    ['3a', highlight],
+    ['20', profileView(flightProfile(active))],
+    ['22', ['$', '$L30', null, { panel: { playback: storyEntry(items)[3].entry.playback } }]],
+  ]));
+  assert.equal(moved.snaps.length, 3);
+}
+// The page said there is a story but did not carry it (a page cut short): checked again soon.
+{
+  const page = parseProfilePage(200, flightHtml([
+    ['20', profileView(flightProfile({ lastSnapId: FLIGHT_IDS.newest, snapCount: 163, postedAtMs: 1796595212104 }))],
+    ['3a', highlight],
+  ]));
+  assert.equal(page.status, 'error');
+  assert.equal(page.error, 'story not in the page');
+  assert.equal(page.profile.title, 'وقت التحليهـ');
+}
+// No story now: ok, nothing queued; Highlights are never read.
+{
+  const page = parseProfilePage(200, flightHtml([['20', profileView(flightProfile(null))], ['3a', highlight]]));
+  assert.equal(page.status, 'ok');
+  assert.equal(page.snaps.length, 0);
+}
+// A business in the simplified view (mazaya.t): public, no story.
+assert.deepEqual(parseProfilePage(200, flightHtml([['22', profileView('$undefined')]])), { status: 'ok', profile: null, snaps: [], spotlight: [] });
+// A personal account; no such account.
+assert.equal(parseProfilePage(200, flightHtml([['22', profileView('$undefined', 'personal')]])).status, 'not_public');
+assert.equal(parseProfilePage(200, flightHtml([['22', profileView('$undefined', '$undefined')]])).status, 'not_found');
+assert.equal(parseProfilePage(200, flightHtml([['22', ['$', 'div', null, {}]]])).error, 'no page data (HTTP 200)');
+{
+  // Rows: JSON rows kept in order, text rows skipped by their byte length.
+  const rows = flightRows(flightHtml([['1', 'نص ✓'], ['2', { a: 1 }], ['3', 'x\ny'], ['4', [2]]]));
+  assert.deepEqual(rows, [{ a: 1 }, [2]]);
+}
 
 // --- video frames --------------------------------------------------------------------------
 function fakeMp4(durationSec, timescale = 1000) {
@@ -326,8 +420,8 @@ function createAsk({ rateLimitOn = null } = {}) {
 
 function createFetch(state) {
   return async (url) => {
-    if (url.startsWith('https://www.snapchat.com/add/')) {
-      const username = decodeURIComponent(url.split('/add/')[1]);
+    if (url.startsWith('https://www.snapchat.com/@')) {
+      const username = decodeURIComponent(url.split('/@')[1]);
       if (state.blocked?.has(username)) return new Response('', { status: 403 });
       return new Response(pageHtml(publicProfile(state.stories[username] || [], state.picture)), { status: 200 });
     }
