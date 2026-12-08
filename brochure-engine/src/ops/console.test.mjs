@@ -16,6 +16,8 @@ import {
   createMemoryHistoryStore,
   createMemoryWatchStore,
 } from '../storage/local.js';
+import { createMemoryPriceAlertStore } from '../priceAlert/store.js';
+import { marketDate } from '../marketDate.js';
 
 let failures = 0;
 function check(name, cond, detail = '') {
@@ -780,6 +782,32 @@ const post = (ctx, path, body, headers = {}) =>
     /data-account="backup">Claude 50<\/button>\s*<button data-account="off">Off<\/button>\s*<button data-account="main">Claude 60/.test(CONSOLE_HTML) &&
     CONSOLE_HTML.includes('api("claude/account"') && CONSOLE_HTML.includes('"claude-off"'));
 
+  // The price alert judge card (2026-12-08, owner: "show the judge status on
+  // the ops page"): one read-only route, polled with the Vision tab.
+  check('judge: no price alert store -> not available',
+    (await (await req(ctx, '/api/judge', { headers: auth })).json()).available === false);
+  const withJudge = { ...ctx, priceAlertStore: createMemoryPriceAlertStore() };
+  check('judge: needs auth -> 401', (await req(withJudge, '/api/judge')).status === 401);
+  await post(withJudge, '/api/claude/account', { account: 'off', confirm: true }, auth);
+  const judge = await (await req(withJudge, '/api/judge', { headers: auth })).json();
+  await post(withJudge, '/api/claude/account', { account: 'main', confirm: true }, auth);
+  check('judge: the model, the Claude switch, the queue and today',
+    judge.model === 'claude-opus-5-5' && judge.effort === 'high' && judge.account === 'off' && judge.sets === 0 &&
+    judge.judging === 0 && judge.pcOn === false && judge.today?.day === marketDate() && judge.last === null,
+    JSON.stringify(judge));
+  // 2026-12-08: an overloaded D1 failed the overview and the boot showed the
+  // sign-in to a signed-in owner. Only "unauthorized" (a 401) signs out.
+  const boot = CONSOLE_HTML.slice(CONSOLE_HTML.indexOf('/* boot:'));
+  check('boot: only a 401 shows the sign-in; any other failure opens the console with the error',
+    !/\.catch\(function \(\) \{ showLogin\(\); \}\)/.test(CONSOLE_HTML) &&
+    boot.includes('if (e.message === "unauthorized") return;') && boot.includes('overviewFailed(e)') &&
+    CONSOLE_HTML.includes('}).catch(overviewFailed);'));
+  check('the judge card: on the Vision tab under the Claude switch, polled with it every 30 s',
+    CONSOLE_HTML.indexOf('id="acSeg"') < CONSOLE_HTML.indexOf('id="jgPanel"') &&
+    CONSOLE_HTML.indexOf('id="jgPanel"') < CONSOLE_HTML.indexOf('id="vmPanel"') &&
+    CONSOLE_HTML.includes('api("judge")') && CONSOLE_HTML.includes('function renderJudge(') &&
+    CONSOLE_HTML.includes('loadVisionReader().then(loadJudge)'));
+
   const q = await (await req(ctx, '/api/queue', { headers: auth })).json();
   check('queue snapshot buckets', q.vision.queued === 10 && q.resolution.minted === 80 && q.resolution.deferred === 6);
 
@@ -799,8 +827,8 @@ const post = (ctx, path, body, headers = {}) =>
     CONSOLE_HTML.includes('function readerOf(') && !CONSOLE_HTML.includes('enrichDot'));
   // The live bar and finish time (owner, 2026-12-02): who reads + the bar
   // every 30 seconds, the other corpus-wide counts every 10 minutes.
-  check('Vision polling: who reads and the live bar every 30 s, corpus-wide counts every 10 minutes',
-    /startPoll\(loadVisionReader, 30000, loadProgress, 600000\)/.test(CONSOLE_HTML) &&
+  check('Vision polling: who reads, the live bar and the judge every 30 s, corpus-wide counts every 10 minutes',
+    /startPoll\(loadVisionTick, 30000, loadProgress, 600000\)/.test(CONSOLE_HTML) &&
     CONSOLE_HTML.includes('api("vision/live")') && CONSOLE_HTML.includes('function renderVisionLive(') &&
     CONSOLE_HTML.includes('Estimated finish') && CONSOLE_HTML.includes('"pc-failing"'));
   check('Mistral keys shown once each, no per-minute "remaining %", limits only while under a day old',

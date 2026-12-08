@@ -418,6 +418,17 @@ The PC asks; the engine never calls the PC (the Vision reader's pull model).
   never moving to the other one by itself), stops at the plan's limit (the
   readers' shared `logs/accounts.json`) and when the switch moves. Log:
   `pc-reader/logs/judge.log`.
+- **On the ops page** (2026-12-08, owner: "show the judge status on the ops
+  page"). The ops console's Vision tab has a "Price alert judge" card under
+  the Claude switch (`GET /__ops/api/judge`, read with the tab every 30 s):
+  the queue (sets, listings, the oldest, sets being judged now), when the PC
+  last asked, the switch, a "Claude limit" state when the PC readers report
+  one (the judge stops asking then, so it would otherwise read "PC off"),
+  what the judge decided today and on the last day before it (the Riyadh
+  day: sets, same product / unsure / not it, sets sent back or dropped) and
+  its last answer. The numbers live in `price_alert_meta.judge_tally`, one
+  small row written per answered set (`pcJudge.js judgeStatus`); they count
+  from the 2026-12-08 ops deploy.
 
 ## 9. Budgets (HANDOFF §8 redone)
 
@@ -532,7 +543,7 @@ viewer (with the offer as the anchor) and Browse. All open one dialog.
 | `price_alert_listings` | (watch_id, listing_key) PK, store, source, listing_id, name, brand, size_text, link, image, barcodes, item_value, item_unit, pack, price, value, value_note, verdict, verdict_by, reason, reason_text, asked_at, first_seen_at, last_seen_at, missing_rounds, in_stock |
 | `price_alert_events` | id (kept `a_…`), watch_id, profile_id, kind (target / lower / question), value, price, pack, item_label, target_each, store, source, name, link, image, listing_key, observed_at, seen, ended_at, status (NULL / `doubtful`), note |
 | `price_alert_runs` | id, watch_id, slot_key UNIQUE with watch_id, status, attempts, next_attempt_at, lease_token, lease_until, result_json, timestamps |
-| `price_alert_meta` | key → value: the flyer watermark; `judge_pc_seen` (the PC judge's last call) |
+| `price_alert_meta` | key → value: the flyer watermark; `judge_pc_seen` (the PC judge's last call); `judge_tally` (the judge's day in numbers and its last answer, for ops) |
 | `price_alert_push` | profile_id, endpoint PK, keys_json, created_at, last_sent_at, failures |
 | `price_alert_links` | code PK, profile_id, expires_at, used_at |
 | `price_alert_judge_sets` (2026-12-08) | id PK, watch_id, product_hash, priority, keys (JSON), body (JSON: the requests and the members), created_at, lease_until, lease_token, tries: the judge for other sizes' queue (§8.4); migration `migrate-2026-12-08-price-alert-judge.sql`, additive, run **before** the Worker that uses it |
@@ -569,7 +580,7 @@ to v4 finds its own data untouched.
 | `POST /price-alerts/check?profile=&id=` | due now, at most once per 10 min |
 | `POST /price-alerts/push?profile=`, `DELETE /price-alerts/push?profile=` | Web Push subscription |
 | `POST /price-alerts/link?profile=` → `{code}`; `POST /price-alerts/link/join` | link devices `{code, move}` |
-| `POST /price-alerts/run`, `/price-alerts/index`, `GET /price-alerts/ops` | internal, ingest secret; ops carries `judge: {sets, listings, oldestAt, pcSeenAt, pcOn}` |
+| `POST /price-alerts/run`, `/price-alerts/index`, `GET /price-alerts/ops` | internal, ingest secret; ops carries `judge` = the ops card's status: `{model, effort, account, sets, listings, oldestAt, judging, pcSeenAt, pcOn, today, prev, last}` |
 | `GET /price-alerts/judge/queue?sets=n`, `POST /price-alerts/judge/answers` | internal, ingest secret: the PC judge (§8.4) |
 
 The old `/watches*` and `/alerts*` routes answer 410 ("Price alerts were
@@ -585,7 +596,7 @@ checks), which now feeds v5.
 | `decide.js` | pure | best, episodes, alerts, ending, questions |
 | `sources.js` | runtime | online stores, flyers, Mini marts |
 | `sweep.js` | runtime | one sweep: gather → identify → value → decide → write; the judge (Mistral) and the filing of other sizes for the PC judge |
-| `pcJudge.js` | both | the PC judge's model and effort (`PC_JUDGE`), its sets and votes (pure), the queue and the answers (runtime) |
+| `pcJudge.js` | both | the PC judge's model and effort (`PC_JUDGE`), its sets and votes (pure), the queue, the answers and the ops status with its daily tally (runtime) |
 | `schedule.js` | runtime | rounds, index passes, flyer pass, leases |
 | `store.js` | runtime | D1 + memory stores for the 7 tables |
 | `push.js` | runtime | VAPID JWT, payload-free Web Push |

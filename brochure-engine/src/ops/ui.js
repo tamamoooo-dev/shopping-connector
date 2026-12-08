@@ -187,7 +187,7 @@ h4.sec{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.
         <button data-mode="haiku">Haiku · PC</button>
         <button data-mode="mistral">Mistral</button>
       </div>
-      <div class="segLabel">Claude account for the PC readers (flyers and Mini marts)</div>
+      <div class="segLabel">Claude account for the PC (flyer and Mini marts readers, price alert judge)</div>
       <div class="seg" id="acSeg">
         <button data-account="backup">Claude 50</button>
         <button data-account="off">Off</button>
@@ -196,6 +196,12 @@ h4.sec{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.
       <div id="vrLive" style="margin-top:12px"><span class="spin"></span></div>
       <div id="visionProg" style="margin-top:6px"></div>
       <div id="vrPanel"></div>
+    </div>
+
+    <div class="card">
+      <h2>Price alert judge <span id="jgTag" class="tag">…</span></h2>
+      <div class="mut" style="margin-bottom:10px">Claude Opus 5.5 on the PC decides whether other sizes in the stores are the product you watch. It uses the Claude account chosen above. While that is Off or the PC is off, other sizes wait and nothing is guessed.</div>
+      <div id="jgPanel"><span class="spin"></span></div>
     </div>
 
     <div class="card">
@@ -347,7 +353,7 @@ function startPoll(fn, ms, metricFn, metricMs) {
 document.addEventListener("visibilitychange", function () {
   // Refresh immediately on return so a backgrounded tab isn't left stale.
   if (!document.hidden && POLL && $("#v-vision").classList.contains("active")) {
-    loadProgress(); loadVisionReader();
+    loadProgress(); loadVisionTick();
   }
 });
 
@@ -360,10 +366,11 @@ document.querySelectorAll("nav button").forEach(function (b) {
     stopPoll();
     if (b.dataset.v === "home" || b.dataset.v === "stores") loadOverview();
     if (b.dataset.v === "vision") {
-      // Who reads is cheap and changes by the minute; the offer counts scan
-      // the working corpus, so they refresh on entry and every 10 minutes.
+      // Who reads and the price alert judge are cheap and change by the
+      // minute; the offer counts scan the working corpus, so they refresh on
+      // entry and every 10 minutes.
       loadProgress(); loadVisionModel();
-      startPoll(loadVisionReader, 30000, loadProgress, 600000);
+      startPoll(loadVisionTick, 30000, loadProgress, 600000);
     }
     if (b.dataset.v === "more") { loadMore(); loadMoreOps(); }
   };
@@ -407,7 +414,18 @@ function loadOverview() {
     OVERVIEW = o;
     renderHome(o);
     renderStores(o);
-  }).catch(function (e) { if (e.message !== "unauthorized") toast(e.message, true); });
+  }).catch(overviewFailed);
+}
+/* The overview could not be read: say so where its cards still spin (a card
+   already painted keeps its last numbers). */
+function overviewFailed(e) {
+  if (e.message === "unauthorized") return;
+  toast(e.message, true);
+  var msg = '<span style="color:var(--bad)">Overview not read: ' + esc(e.message) + "</span>";
+  ["#subsys", "#digestOut", "#sched", "#storeList", "#storeChecks"].forEach(function (id) {
+    if ($(id).querySelector(".spin")) $(id).innerHTML = msg;
+  });
+  if ($("#confRing").querySelector(".spin")) $("#confRing").innerHTML = "<div>—<span>no data</span></div>";
 }
 
 function renderHome(o) {
@@ -792,8 +810,10 @@ function mistralLimitHtml(pl) {
 
 /* Who reads: the engine's own decision (offers/visionReader.js
    whoReadsVision), so the card never claims Haiku while Mistral reads. */
+var VR = null; // the last vision/live answer (the judge card reads the PC's Claude limit from it)
 function loadVisionReader() {
   return api("vision/live").then(function (r) {
+    VR = r;
     renderVisionReader(r);
     renderVisionLive(r && r.live, r);
   }).catch(function () {});
@@ -901,22 +921,23 @@ function renderVisionReader(r) {
     (claude.selectedAt ? kvl("Account switch", (ACCOUNT_NAME[claude.account] || claude.account) + " · changed " + ago(claude.selectedAt)) : "");
 }
 /* The Claude account switch (owner 2026-12-03: "right activate 60 .. left
-   activate 50 .. the middle is the off button"). Both PC readers use ONLY the
-   account chosen here; a running reader follows within about a minute. */
+   activate 50 .. the middle is the off button"). Both PC readers and the
+   price alert judge (2026-12-08) use ONLY the account chosen here; a running
+   reader or judge follows within about a minute. */
 $("#acSeg").querySelectorAll("button").forEach(function (b) {
   b.onclick = function () {
     var account = b.dataset.account;
     var msg = account === "main"
-      ? "Both PC readers (flyers and Mini marts) use Claude 60 only. They never move to Claude 50 by themselves."
+      ? "Both PC readers (flyers and Mini marts) and the price alert judge use Claude 60 only. They never move to Claude 50 by themselves."
       : account === "backup"
-        ? "Both PC readers use Claude 50 only. Its limit is shared with everything else signed in to that account."
-        : "The PC readers stop using Claude. Mistral reads the flyer crops and the Mini marts snaps until you pick an account again.";
+        ? "Both PC readers and the price alert judge use Claude 50 only. Its limit is shared with everything else signed in to that account."
+        : "The PC readers and the price alert judge stop using Claude. Mistral reads the flyer crops and the Mini marts snaps, and other sizes wait for the judge, until you pick an account again.";
     confirmSheet(account === "off" ? "Switch Claude off" : "Read with " + ACCOUNT_NAME[account], msg, false).then(function (ok) {
       if (!ok) return;
       api("claude/account", { body: { account: account, confirm: true } }).then(function (r) {
-        toast(account === "off" ? "Claude off · Mistral reads" : ACCOUNT_NAME[account] + " from the next minute");
+        toast(account === "off" ? "Claude off · Mistral reads, the judge waits" : ACCOUNT_NAME[account] + " from the next minute");
         renderVisionReader(r);
-        loadVisionReader(); // the bar's speed line too, not at the next poll
+        loadVisionTick(); // the bar's speed line and the judge card too, not at the next poll
       }).catch(function (e) { toast(e.message || "error", true); });
     });
   };
@@ -936,6 +957,82 @@ $("#vrSeg").querySelectorAll("button").forEach(function (b) {
     });
   };
 });
+
+/* ---------- Vision tab: the price alert judge (2026-12-08) ---------- */
+/* Owner: "show the judge status on the ops page". The PC judge for other
+   sizes (priceAlert/pcJudge.js judgeStatus): the queue, the PC's last ask,
+   the account switch above, and what it decided today (the Riyadh day). It
+   shares the PC's Claude accounts with the readers: at a limit it stops
+   asking for work, and the flyer reader tells the engine the limit within a
+   minute (vision/live pc.limited_until), so the card says "Claude limit"
+   rather than "PC off". */
+var MODEL_NAME = { "claude-opus-5-5": "Claude Opus 5.5" };
+var VERDICT_WORD = { match: "same product", unsure: "unsure", reject: "not it" };
+function loadJudge() { return api("judge").then(renderJudge).catch(function () {}); }
+/* Every 30 s on the Vision tab: who reads and the bar, then the judge. */
+function loadVisionTick() { return loadVisionReader().then(loadJudge); }
+function plural(n, one, many) { return fmtN(n) + " " + (n === 1 ? one : many); }
+function verdictText(v) {
+  v = v || {};
+  var parts = ["match", "unsure", "reject"].filter(function (k) { return v[k]; }).map(function (k) {
+    return fmtN(v[k]) + " " + VERDICT_WORD[k];
+  });
+  return parts.length ? parts.join(" · ") : "nothing decided";
+}
+function judgeDayText(d) {
+  if (!d || !(d.sets || d.retries || d.dropped)) return "nothing yet";
+  return plural(d.sets, "set", "sets") + " · " + verdictText(d.verdicts) +
+    (d.retries ? " · " + fmtN(d.retries) + " sent back" : "") +
+    (d.dropped ? " · " + fmtN(d.dropped) + " dropped" : "");
+}
+function judgeLastText(l) {
+  if (!l) return "none yet";
+  var what = l.status === "ok" ? fmtN(l.decided) + " decided: " + verdictText(l.verdicts)
+    : l.status === "retry" ? "no usable reply · back in the queue"
+    : l.status === "dropped" ? "the watch changed since · dropped"
+    : l.status;
+  return ago(l.at) + " · " + what;
+}
+function renderJudge(j) {
+  if (!j) return;
+  var tag = $("#jgTag");
+  if (j.available === false) {
+    tag.textContent = "not here";
+    tag.className = "tag";
+    $("#jgPanel").innerHTML = '<span class="mut">This engine has no price alert store.</span>';
+    return;
+  }
+  var limit = VR && VR.pc && VR.pc.limited_until && Date.parse(VR.pc.limited_until) > Date.now() ? VR.pc.limited_until : null;
+  var waits = j.sets ? " · " + plural(j.listings, "other size waits", "other sizes wait") : "";
+  var label, now, cls = "";
+  if (j.account === "off") {
+    label = "paused"; now = "Claude is switched off above" + waits; cls = j.sets ? " warnTag" : "";
+  } else if (limit) {
+    label = "Claude limit"; now = "the PC's Claude account is at its limit until " + clockAt(limit) + waits; cls = " warnTag";
+  } else if (!j.pcOn) {
+    label = "PC off"; now = "the PC is not asking for work" + waits; cls = j.sets ? " warnTag" : "";
+  } else if (j.judging) {
+    label = "judging"; now = "judging " + plural(j.judging, "set", "sets") + " on the PC"; cls = " run";
+  } else if (j.sets) {
+    label = "queued"; now = plural(j.sets, "set waits", "sets wait") + " for the PC's next ask (every minute)"; cls = " run";
+  } else {
+    label = "up to date"; now = "nothing waiting · other sizes are judged as sweeps find them";
+  }
+  tag.textContent = label;
+  tag.className = "tag" + cls;
+  var today = j.today || {};
+  $("#jgPanel").innerHTML =
+    '<div class="kpis">' + kpiBox(fmtN(j.listings), "waiting") + kpiBox(fmtN(j.sets), "sets") +
+      kpiBox(fmtN(today.decided || 0), "decided today") + kpiBox(fmtN((today.verdicts || {}).match || 0), "same today") + "</div>" +
+    '<div style="height:6px"></div>' +
+    kvl("Now", now) +
+    kvl("PC last asked", j.pcSeenAt ? ago(j.pcSeenAt) : "never") +
+    (j.sets && j.oldestAt ? kvl("Oldest waiting", "filed " + ago(j.oldestAt)) : "") +
+    kvl("Last answer", judgeLastText(j.last)) +
+    kvl("Today", judgeDayText(today)) +
+    (j.prev ? kvl(j.prev.day, judgeDayText(j.prev)) : "") +
+    kvl("Judge", (MODEL_NAME[j.model] || j.model) + " · effort " + j.effort + " · " + (ACCOUNT_NAME[j.account] || j.account));
+}
 
 /* Mistral backup: the engine's key list (vision/model keyPools) names the
    same keys once per pool; each key is shown once, in plain words. */
@@ -1165,7 +1262,10 @@ function renderDiag2(d) {
     d.notInstrumented.map(function (x) { return '<div class="mut">' + esc(x) + " — no Worker runtime API</div>"; }).join("");
 }
 
-/* boot: probe an authed endpoint to decide login vs app */
+/* boot: probe an authed endpoint to decide login vs app. Only a 401 is
+   "signed out" (api() shows the sign-in for it). Any other failure opens the
+   console with the error (2026-12-08: an overloaded D1 failed the overview
+   and the page asked a signed-in owner to sign in again). */
 api("overview").then(function (o) {
   OVERVIEW = o;
   $("#login").style.display = "none";
@@ -1173,7 +1273,13 @@ api("overview").then(function (o) {
   renderHome(o);
   renderStores(o);
   loadMore();
-}).catch(function () { showLogin(); });
+}).catch(function (e) {
+  if (e.message === "unauthorized") return;
+  $("#login").style.display = "none";
+  $("#app").style.display = "block";
+  overviewFailed(e);
+  loadMore();
+});
 </script>
 </body>
 </html>`;

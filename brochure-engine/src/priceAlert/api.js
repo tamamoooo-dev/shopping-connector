@@ -12,7 +12,7 @@ import { comparableItem, formatItem, readQuantity, referenceValue } from './quan
 import { sweepWatch } from './sweep.js';
 import { runPass, runRound, CHECK_NOW_GAP_MS } from './schedule.js';
 import { validSubscription, vapidPublicKey } from './push.js';
-import { PC_QUIET_MS, answerJudgeSet, judgeQueue } from './pcJudge.js';
+import { answerJudgeSet, judgeQueue, judgeStatus } from './pcJudge.js';
 import { readClaudeAccount } from '../readerAccount.js';
 
 export const MAX_PER_PROFILE = 24;
@@ -191,18 +191,14 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
   }
   if (path === '/price-alerts/ops' && method === 'GET') {
     if (!internal()) return json({ error: 'Unauthorized.' }, 401);
-    const pcSeenAt = await store.getMeta('judge_pc_seen');
     return json({
       watches: await store.countWatches(),
       runs: await store.recentRuns(20),
       flyerWatermark: await store.getMeta('flyer_watermark'),
       push: Boolean(vapidPublicKey(env)),
-      // The judge for other sizes on the owner's PC (pcJudge.js).
-      judge: {
-        ...(await store.judgeQueueStats()),
-        pcSeenAt,
-        pcOn: Boolean(pcSeenAt) && Date.now() - Date.parse(pcSeenAt) < PC_QUIET_MS,
-      },
+      // The judge for other sizes on the owner's PC: the same status as the
+      // ops console's judge card (pcJudge.js judgeStatus).
+      judge: await judgeStatus(ctx),
     });
   }
 

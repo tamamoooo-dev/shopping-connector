@@ -315,10 +315,12 @@ export function createD1PriceAlertStore(db) {
       }
       return changed;
     },
-    async judgeQueueStats() {
+    // judging: sets leased to the PC at nowIso (being asked now).
+    async judgeQueueStats(nowIso = new Date().toISOString()) {
       const row = await first(`SELECT COUNT(*) AS sets, COALESCE(SUM(json_array_length(keys)), 0) AS listings,
-          MIN(created_at) AS oldest FROM price_alert_judge_sets`);
-      return { sets: row?.sets || 0, listings: row?.listings || 0, oldestAt: row?.oldest || null };
+          MIN(created_at) AS oldest, COALESCE(SUM(CASE WHEN lease_until > ? THEN 1 ELSE 0 END), 0) AS judging
+          FROM price_alert_judge_sets`, nowIso);
+      return { sets: row?.sets || 0, listings: row?.listings || 0, oldestAt: row?.oldest || null, judging: row?.judging || 0 };
     },
     async forgetListings(watchId, beforeIso) {
       await run(`DELETE FROM price_alert_listings WHERE watch_id = ? AND last_seen_at < ?
@@ -611,9 +613,14 @@ export function createMemoryPriceAlertStore() {
       }
       return changed;
     },
-    async judgeQueueStats() {
+    async judgeQueueStats(nowIso = new Date().toISOString()) {
       const all = [...sets.values()];
-      return { sets: all.length, listings: all.reduce((n, s) => n + s.keys.length, 0), oldestAt: all.map((s) => s.createdAt).sort()[0] || null };
+      return {
+        sets: all.length,
+        listings: all.reduce((n, s) => n + s.keys.length, 0),
+        oldestAt: all.map((s) => s.createdAt).sort()[0] || null,
+        judging: all.filter((s) => s.leaseUntil && s.leaseUntil > nowIso).length,
+      };
     },
     async forgetListings(watchId, beforeIso) {
       const m = lw(watchId);

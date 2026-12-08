@@ -259,6 +259,18 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
       return results || [];
     },
 
+    // The ops overview's tap coverage needs only which offers a flyer holds.
+    // byFlyer's Vision columns (JSON read per row) for every current flyer at
+    // once, about 70, ran D1 past its 10-second budget: "D1 DB is overloaded"
+    // on every Home load (2026-12-08).
+    async offerIdsByFlyer(store, region, flyerRef) {
+      const { results } = await db
+        .prepare('SELECT offer_id FROM offers WHERE store = ? AND region = ? AND flyer_ref = ? LIMIT 2000')
+        .bind(store, region, String(flyerRef))
+        .all();
+      return (results || []).map((r) => String(r.offer_id));
+    },
+
     // Exact D4D flyer references required by current indexed offers. These
     // rows include unavailable offers, so collection can restore their local
     // navigation rather than requiring an already-published brochure first.

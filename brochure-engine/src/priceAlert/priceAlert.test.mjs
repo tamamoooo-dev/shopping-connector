@@ -17,7 +17,7 @@ import {
 import { createMemoryPriceAlertStore } from './store.js';
 import { sizesJudgeMode, sweepWatch } from './sweep.js';
 import {
-  PC_JUDGE, SET_PRODUCTS, answerJudgeSet, decideSet, judgeQueue, judgeSets, productHash, votePlan,
+  PC_JUDGE, SET_PRODUCTS, answerJudgeSet, decideSet, judgeQueue, judgeSets, judgeStatus, productHash, votePlan,
 } from './pcJudge.js';
 import { flyerPass, minuteTick, runPass, runRound } from './schedule.js';
 import { eventItem, handlePriceAlerts, matchView } from './api.js';
@@ -651,7 +651,44 @@ function world() {
   eq([status, q.account, q.model, q.sets], [200, 'main', 'claude-opus-5-5', []], 'with the secret: the queue, the account switch, the model');
   eq((await call('/price-alerts/judge/answers', { method: 'POST', headers: { 'X-Ingest-Secret': 'secret' }, body: '{"id":"x"}' }))[0], 400, 'answers need replies');
   const [, ops] = await call('/price-alerts/ops', { headers: { 'X-Ingest-Secret': 'secret' } });
-  eq([ops.judge.sets, ops.judge.pcOn], [0, true], 'ops: the queue and whether the PC asked lately');
+  eq([ops.judge.sets, ops.judge.judging, ops.judge.pcOn, ops.judge.model, ops.judge.account, ops.judge.last],
+    [0, 0, true, 'claude-opus-5-5', 'main', null], 'ops: the queue, whether the PC asked lately, the model and the switch');
+}
+
+// The ops page (2026-12-08, owner: "show the judge status on the ops page"):
+// the queue, what is being judged now, the PC's last ask, and what the judge
+// decided today (the Riyadh day) and on the last day before it.
+{
+  const { ctx, listings } = world();
+  listings.tamimi.push({ id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 }, { id: 'T8', name: 'Almarai Milk Premium 2L', price: 7 });
+  const store = ctx.priceAlertStore;
+  await store.createWatch({ id: 'wj', profileId: PROFILE_A, createdAt: '2026-12-08T04:00:00Z', product, targetEach: 4.2 });
+  await store.updateWatch('wj', { seedPending: false, indexState: 'ready', indexDueAt: '2026-12-15T04:00:00Z' });
+  const at = (iso) => ({ now: new Date(iso) });
+  const day = (d, rest = {}) => ({ day: d, sets: 0, decided: 0, verdicts: {}, retries: 0, dropped: 0, ...rest });
+  let s = await judgeStatus(ctx, at('2026-12-08T05:00:00Z'));
+  eq([s.model, s.effort, s.account, s.sets, s.listings, s.judging, s.pcSeenAt, s.pcOn, s.today, s.prev, s.last],
+    ['claude-opus-5-5', 'high', 'main', 0, 0, 0, null, false, day('2026-12-08'), null, null], 'nothing yet: an empty day, the PC never asked');
+  await sweepWatch(ctx, await store.getWatch('wj'), { mode: 'round', stores: ['tamimi'], ...at('2026-12-08T05:00:00Z') });
+  const [leased] = (await judgeQueue(ctx, { account: 'main', sets: 1, ...at('2026-12-08T05:01:00Z') })).sets;
+  s = await judgeStatus(ctx, at('2026-12-08T05:02:00Z'));
+  eq([s.sets, s.listings, s.judging, s.oldestAt, s.pcOn], [1, 2, 1, '2026-12-08T05:00:00.000Z', true], 'a set leased to the PC is being judged; the PC asked a minute ago');
+  s = await judgeStatus(ctx, at('2026-12-08T05:20:00Z'));
+  eq([s.judging, s.pcOn], [0, false], 'its lease over, the set waits again; ten minutes without asking: the PC is off');
+  const set = await store.getJudgeSet(leased.id);
+  const say = new Map([['T7', 'yes'], ['T8', 'no']].map(([id, v]) => [listingKey('online', 'tamimi', { id }), v]));
+  const replies = set.body.requests.map((r) => JSON.stringify({ results: r.keys.map((k, i) => ({ i: i + 1, same: say.get(k), items: null, itemSize: null, why: 't' })) }));
+  await answerJudgeSet(ctx, { id: set.id, replies: set.body.requests.map(() => null) }, at('2026-12-08T05:03:00Z'));
+  await answerJudgeSet(ctx, { id: set.id, replies }, at('2026-12-08T05:04:00Z'));
+  s = await judgeStatus(ctx, at('2026-12-08T05:05:00Z'));
+  eq([s.sets, s.today, s.prev, s.last],
+    [0, day('2026-12-08', { sets: 1, decided: 2, verdicts: { match: 1, reject: 1 }, retries: 1 }), null,
+      { at: '2026-12-08T05:04:00.000Z', status: 'ok', listings: 2, decided: 2, verdicts: { match: 1, reject: 1 } }],
+    'today: one set sent back, then answered (a match and a no); the last answer');
+  s = await judgeStatus(ctx, at('2026-12-08T21:30:00Z'));
+  eq([s.today, s.prev?.day, s.prev?.sets], [day('2026-12-09'), '2026-12-08', 1], 'midnight in Riyadh: a new day, the last one kept beside it');
+  await store.setMeta('judge_tally', 'not json');
+  eq((await judgeStatus(ctx, at('2026-12-09T05:00:00Z'))).today, day('2026-12-09'), 'a tally that cannot be read starts again, never an error');
 }
 
 const flyerRow = (id, price) => ({

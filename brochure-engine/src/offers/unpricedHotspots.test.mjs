@@ -182,6 +182,14 @@ assert.deepEqual([doc.offers.U2.price, doc.offers.U2.priceSource, doc.offers.U2.
   const got = await store.pricePendingByFlyer('shop', 'central', FLYER);
   assert.deepEqual(got.map((r) => [r.offer_id, r.status]).sort(), [['A', 'pending'], ['B', 'rejected']], 'by flyer, any decision, this store only');
   assert.deepEqual((await store.pricePendingIdsByFlyer('shop', 'central', FLYER)).sort(), ['A', 'B'], 'ops: ids only, same rows');
+  // The ops overview's flyer offers: ids only, no Vision columns (2026-12-08: D1 overloaded).
+  for (const [id, st, ref] of [['C', 'shop', FLYER], ['D', 'shop', FLYER], ['E', 'shop', '999'], ['F', 'other', FLYER]]) {
+    await db.prepare(`INSERT INTO offers (id, store, region, source, offer_id, price, flyer_ref, detected_at) VALUES (?, ?, 'central', 'd4d', ?, 1, ?, 'now')`)
+      .bind(`${st}:central:d4d:${id}`, st, id, ref).run();
+  }
+  assert.deepEqual((await store.offerIdsByFlyer('shop', 'central', FLYER)).sort(), ['C', 'D'], 'ops: a flyer\'s offer ids, this store only');
+  assert.deepEqual((await store.offerIdsByFlyer('shop', 'central', FLYER)).sort(),
+    (await store.byFlyer('shop', 'central', FLYER)).map((r) => String(r.offer_id)).sort(), 'the same offers the viewer reads');
   const plan = (await db.prepare(`EXPLAIN QUERY PLAN SELECT * FROM price_pending WHERE store = ? AND region = ? AND flyer_ref = ?`).bind('shop', 'central', FLYER).all()).results;
   assert.ok(plan.some((p) => /ix_price_pending_flyer/.test(p.detail)), `the flyer index is used: ${JSON.stringify(plan)}`);
   await assert.rejects(

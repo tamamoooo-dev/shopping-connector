@@ -226,17 +226,22 @@ async function flyerCoverage(ctx, row) {
   const spotIds = [];
   for (const p of pages) for (const s of p.spots || []) spotIds.push(String(s.offerId));
   stats.spots = spotIds.length;
-  if (!stats.spots || !flyerRef || !ctx.offerStore || !ctx.offerStore.byFlyer) return stats;
-  const [offerRows, queued] = await Promise.all([
-    ctx.offerStore.byFlyer(row.store, row.region, flyerRef),
+  const { offerStore } = ctx;
+  if (!stats.spots || !flyerRef || !offerStore || !(offerStore.offerIdsByFlyer || offerStore.byFlyer)) return stats;
+  const [offerIds, queued] = await Promise.all([
+    // Offer ids only (2026-12-08): byFlyer's Vision columns for every current
+    // flyer at once ran D1 past its 10-second budget ("D1 DB is overloaded").
+    offerStore.offerIdsByFlyer
+      ? offerStore.offerIdsByFlyer(row.store, row.region, flyerRef)
+      : offerStore.byFlyer(row.store, row.region, flyerRef).then((rows) => rows.map((o) => o.offer_id)),
     // The viewer's rule (hotspots.js getHotspotsDoc): a spot is also tappable
     // when its product is queued unpriced (price pending / unavailable).
     // Best-effort like the viewer: no queue -> priced only.
-    ctx.offerStore.pricePendingIdsByFlyer
-      ? Promise.resolve(ctx.offerStore.pricePendingIdsByFlyer(row.store, row.region, flyerRef)).catch(() => [])
+    offerStore.pricePendingIdsByFlyer
+      ? Promise.resolve(offerStore.pricePendingIdsByFlyer(row.store, row.region, flyerRef)).catch(() => [])
       : Promise.resolve([]),
   ]);
-  const held = new Set(offerRows.map((o) => String(o.offer_id)));
+  const held = new Set(offerIds.map(String));
   stats.pricedSpots = spotIds.filter((id) => held.has(id)).length;
   for (const id of queued) held.add(id);
   stats.linked = spotIds.filter((id) => held.has(id)).length;

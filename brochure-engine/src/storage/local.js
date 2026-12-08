@@ -503,6 +503,12 @@ export function createMemoryOfferStore({
           .slice(0, 2000),
       );
     },
+    async offerIdsByFlyer(store, region, flyerRef) {
+      return [...rows.values()]
+        .filter((r) => r.store === store && r.region === region && String(r.flyer_ref) === String(flyerRef))
+        .slice(0, 2000)
+        .map((r) => String(r.offer_id));
+    },
     // price_pending twin (vision price fallback queue).
     async upsertPricePending(newRows) {
       for (const r of newRows) {

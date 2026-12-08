@@ -14,8 +14,13 @@
 //
 //   GET  /price-alerts/judge/queue?sets=n    the next sets (also the heartbeat)
 //   POST /price-alerts/judge/answers         { id, replies: [text | null, …] }
+//
+// The ops page shows how it is going (judgeStatus): the ops console's Vision
+// tab card and GET /price-alerts/ops.
 
 import { JUDGE_BATCH, buildJudgeRequest, combineVotes, judgedVerdict, parseJudgeReply } from './identity.js';
+import { marketDate } from '../marketDate.js';
+import { readClaudeAccount } from '../readerAccount.js';
 
 // Measured 2026-12-08 on 472 hand-labelled other sizes
 // (benchmarks/price-alert-value-2026-12-08): effort high found 30 of the 51
@@ -121,22 +126,96 @@ export async function answerJudgeSet(ctx, { id, replies }, { now = new Date() } 
   const store = ctx.priceAlertStore;
   const set = await store.getJudgeSet(String(id || ''));
   if (!set) return { id, status: 'gone' };
+  const out = await applyJudgeSet(store, set, replies, now);
+  await noteAnswer(store, out, now).catch(() => {}); // the ops tally never fails an answer
+  return out;
+}
+
+async function applyJudgeSet(store, set, replies, now) {
+  const { id } = set;
+  const listings = set.keys.length;
   const watch = await store.getWatch(set.watchId);
   if (!watch || watch.status !== 'active' || productHash(watch.product || {}) !== set.productHash) {
     await store.deleteJudgeSet(set.id);
-    return { id, status: 'dropped', watch: set.watchId };
+    return { id, status: 'dropped', watch: set.watchId, listings };
   }
   const decisions = decideSet(set.body, watch.product || {}, replies);
   if (!decisions.length) {
     await store.releaseJudgeSet(set.id);
-    return { id, status: 'retry', watch: watch.id, tries: set.tries };
+    return { id, status: 'retry', watch: watch.id, listings, tries: set.tries };
   }
   const applied = await store.judgeListings(watch.id, decisions);
   await store.deleteJudgeSet(set.id);
   if (applied) await store.markFlyersDue([watch.id], now.toISOString());
   const verdicts = {};
   for (const d of decisions) verdicts[d.verdict] = (verdicts[d.verdict] || 0) + 1;
-  return { id, status: 'ok', watch: watch.id, listings: set.keys.length, decided: decisions.length, applied, verdicts };
+  return { id, status: 'ok', watch: watch.id, listings, decided: decisions.length, applied, verdicts };
+}
+
+// --- the ops page (2026-12-08, owner: "show the judge status on the ops page") ---
+//
+// The judge's days in numbers, in meta judge_tally: sets answered and the
+// listings they decided (by verdict), sets sent back to the queue (no usable
+// reply) or dropped (the watch changed), for today and the last day before it
+// (the Riyadh day, as offers), plus the last answer. One small row, written
+// once per answered set.
+export const TALLY_KEY = 'judge_tally';
+
+function readTally(raw) {
+  try {
+    const t = JSON.parse(raw || 'null');
+    return t && typeof t === 'object' && !Array.isArray(t) ? t : {};
+  } catch {
+    return {};
+  }
+}
+
+const emptyDay = (day) => ({ day, sets: 0, decided: 0, verdicts: {}, retries: 0, dropped: 0 });
+
+// -> { today, prev }: a stored day that is not today becomes the day before.
+function daysOf(tally, day) {
+  if (tally.today?.day === day) return { today: tally.today, prev: tally.prev || null };
+  return { today: emptyDay(day), prev: tally.today || tally.prev || null };
+}
+
+async function noteAnswer(store, out, now) {
+  const tally = readTally(await store.getMeta(TALLY_KEY));
+  const { today, prev } = daysOf(tally, marketDate(now));
+  if (out.status === 'ok') {
+    today.sets += 1;
+    today.decided += out.decided || 0;
+    for (const [k, n] of Object.entries(out.verdicts || {})) today.verdicts[k] = (today.verdicts[k] || 0) + n;
+  } else if (out.status === 'retry') {
+    today.retries += 1;
+  } else if (out.status === 'dropped') {
+    today.dropped += 1;
+  }
+  const last = { at: now.toISOString(), status: out.status, listings: out.listings ?? null, decided: out.decided || 0, verdicts: out.verdicts || {} };
+  await store.setMeta(TALLY_KEY, JSON.stringify({ today, prev, last }));
+}
+
+// What the ops page shows: the model, the Claude account switch (Off: no sets
+// handed out), the queue (sets, listings, the oldest, `judging` = leased to
+// the PC now), whether the PC asked in the last 10 minutes, and the tally.
+export async function judgeStatus(ctx, { now = new Date() } = {}) {
+  const store = ctx.priceAlertStore;
+  const [queue, pcSeenAt, raw, claude] = await Promise.all([
+    store.judgeQueueStats(now.toISOString()),
+    store.getMeta('judge_pc_seen'),
+    store.getMeta(TALLY_KEY),
+    readClaudeAccount(ctx.objectStore),
+  ]);
+  const tally = readTally(raw);
+  const seen = Date.parse(pcSeenAt ?? '');
+  return {
+    ...PC_JUDGE,
+    account: claude.account,
+    ...queue,
+    pcSeenAt,
+    pcOn: Number.isFinite(seen) && now.getTime() - seen < PC_QUIET_MS,
+    ...daysOf(tally, marketDate(now)),
+    last: tally.last || null,
+  };
 }
 
 // GET /price-alerts/judge/queue: the next sets, leased for 15 minutes. With
@@ -145,7 +224,7 @@ export async function judgeQueue(ctx, { account, sets = 1, now = new Date() } = 
   const store = ctx.priceAlertStore;
   const nowIso = now.toISOString();
   await store.setMeta('judge_pc_seen', nowIso);
-  const waiting = await store.judgeQueueStats();
+  const waiting = await store.judgeQueueStats(nowIso);
   if (account === 'off') return { account, ...PC_JUDGE, waiting, sets: [] };
   const limit = Number.isFinite(sets) && sets >= 1 ? Math.min(QUEUE_MAX_SETS, Math.floor(sets)) : 1;
   const leased = await store.leaseJudgeSets(nowIso, { limit });

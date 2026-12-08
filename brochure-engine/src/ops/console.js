@@ -90,6 +90,7 @@ import {
   writeVisionReaderSetting,
 } from '../offers/visionReader.js';
 import { normalizeClaudeAccount, writeClaudeAccount } from '../readerAccount.js';
+import { judgeStatus } from '../priceAlert/pcJudge.js';
 import { CONSOLE_HTML } from './ui.js';
 import { enqueueBackground } from '../backgroundContinuation.js';
 
@@ -1566,6 +1567,10 @@ async function apiRoute(request, ctx, url, sub) {
         const mistral = gate.reader === 'mistral' ? await enrichRate(ctx, { now, windowHours: 1 }).catch(() => null) : null;
         return opsJson({ ...gate, live: visionLive({ coverage, gate, mistralPerHour: mistral?.perHour ?? null, now }) });
       }
+      // The price alert judge on the PC (priceAlert/pcJudge.js judgeStatus),
+      // polled with the Vision tab: the queue, the PC's last ask, the tally.
+      case 'judge':
+        return opsJson(ctx.priceAlertStore ? await judgeStatus(ctx) : { available: false });
       case 'queue': // §4 Queue Monitor
         return opsJson(await queueSnapshot(ctx));
       // --- S5.7 Recovery Queue (C-8, C-9) ----------------------------------

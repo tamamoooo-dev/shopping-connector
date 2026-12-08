@@ -283,6 +283,20 @@ async function buildFixture() {
   check('a fully priced store is unchanged (clickable == priced)',
     alpha.clickable === 2 && alpha.priced === 2 && alpha.coverage === 100, JSON.stringify(alpha));
 
+  // 2026-12-08: the overview read every current flyer's offers WITH their
+  // Vision columns, about 70 flyers at once: "D1 DB is overloaded" on Home.
+  // It reads offer ids only; the counts are the same.
+  const viewerRead = ctx.offerStore.byFlyer;
+  ctx.offerStore.byFlyer = async () => { throw new Error('the overview must not read the viewer rows'); };
+  const lean = (await computeStoreRows(ctx, { now: NOW, stores: ['zeta'] }))[0];
+  check('the overview counts from offer ids only, same numbers',
+    lean.hotspots === 4 && lean.clickable === 3 && lean.priced === 1, JSON.stringify({ h: lean.hotspots, c: lean.clickable, p: lean.priced }));
+  ctx.offerStore.byFlyer = viewerRead;
+  const noIds = { ...ctx, offerStore: { ...ctx.offerStore, offerIdsByFlyer: undefined } };
+  const old = (await computeStoreRows(noIds, { now: NOW, stores: ['zeta'] }))[0];
+  check('a store without the id read still counts through byFlyer',
+    old.clickable === 3 && old.priced === 1, JSON.stringify({ c: old.clickable, p: old.priced }));
+
   // No queue (migration not applied / lookup fails) -> priced spots only.
   ctx.offerStore.pricePendingIdsByFlyer = async () => { throw new Error('no such table: price_pending'); };
   zeta = (await computeStoreRows(ctx, { now: NOW, stores: ['zeta'] }))[0];
