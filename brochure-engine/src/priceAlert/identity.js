@@ -24,6 +24,8 @@ export const MAX_QUERIES = 4;
 export const JUDGE_BATCH = 20;
 export const MAX_JUDGED_PER_SWEEP = 60;
 export const JUDGE_MODEL = 'ministral-14b-2512';
+// Other sizes (2026-12-08): Qwen on Workers AI; see sweep.js createSizesJudge.
+export const SIZES_JUDGE_MODEL = '@cf/qwen/qwen3.8-27b';
 
 export const VERDICT = Object.freeze({
   MATCH: 'match',
@@ -712,19 +714,16 @@ export function ruleVerdict(entry, product, { kept = null, barcodes = null } = {
     if (agreement(listing, product, q)) return decided(VERDICT.MATCH, 'agree', REASON.AGREEMENT);
   }
   // Another size, compared by its value per kg, litre or piece (2026-12-08).
-  // With the brand ticked only the rules above (the same title apart from the
-  // size, the same brand saying the same thing), a barcode or the owner may
-  // call it the watched product: asked about other sizes, the judge called
+  // Once it names a word of the product beyond the brand it goes to the
+  // judge for other sizes (`otherSize`; sweep.js), a stronger model than the
+  // one for the watched size: asked about other sizes, ministral-14b called
   // other brands and other products "the same" (dry run 2026-12-08: almost
-  // every such yes was wrong). With any brand the judge decides the kind of
-  // product, once the listing names a word of it.
-  if (sameItemSize(q.each, product.item) === false) {
-    if (matchOf(product).brand) {
-      return decided(VERDICT.REJECT, 'rules', REASON.OTHER_SIZE, `${formatItem(q.each)} ≠ ${formatItem(product.item)}, another title`);
-    }
-    if (sharesProductWord(listing, product) === false) {
-      return decided(VERDICT.REJECT, 'rules', REASON.OTHER_PRODUCT, `another size (${formatItem(q.each)}) naming none of the product's words`);
-    }
+  // every such yes was wrong). A sweep with no such judge leaves it to the
+  // rules above with the brand ticked ("another title"), and to the judge
+  // with any brand.
+  const otherSize = sameItemSize(q.each, product.item) === false;
+  if (otherSize && sharesProductWord(listing, product) === false) {
+    return decided(VERDICT.REJECT, 'rules', REASON.OTHER_PRODUCT, `another size (${formatItem(q.each)}) naming none of the product's words`);
   }
   const prior = kept?.byKey?.get(key) || kept?.byCarry?.get(carryKey(store, listing));
   if (prior && [VERDICT.MATCH, VERDICT.REJECT, VERDICT.UNSURE].includes(prior.verdict) && prior.verdictBy === 'judge') {
@@ -732,7 +731,15 @@ export function ruleVerdict(entry, product, { kept = null, barcodes = null } = {
     const verdict = assortment && prior.verdict === VERDICT.MATCH ? VERDICT.UNSURE : prior.verdict;
     return { ...decided(verdict, 'judge', REASON.KEPT, prior.reasonText || null), carried: carriedOf(prior) };
   }
-  return { verdict: null, assortment };
+  return otherSize ? { verdict: null, assortment, otherSize: true } : { verdict: null, assortment };
+}
+
+// What a sweep with no judge for other sizes makes of one (the rules alone,
+// 2026-12-08): with the brand ticked another title stays out; with any brand
+// the judge for the watched size decides the kind of product.
+export function withoutOtherSizeJudge(listing, product) {
+  if (!matchOf(product).brand) return null;
+  return decided(VERDICT.REJECT, 'rules', REASON.OTHER_SIZE, `${formatItem(readQuantity(listing).each)} ≠ ${formatItem(product.item)}, another title`);
 }
 
 // --- the judge (v4 prompt, unchanged: 0 false on the benchmark) ------------------------
@@ -827,6 +834,10 @@ export function withoutPackCount(title) {
     .trim();
 }
 
+// Both judges get this request; only the model differs. A prompt telling the
+// judge for other sizes that any size is the same product was measured and
+// dropped (2026-12-08): one of its two votes then called six cheap jars of
+// another brand the watched peanut butter (benchmarks/price-alert-value-2026-12-08).
 export function buildJudgeRequest(product, candidates, { model = JUDGE_MODEL } = {}) {
   const anyBrand = !matchOf(product).brand;
   const ref = [
@@ -905,17 +916,43 @@ export function combineVotes(a, b) {
   return a.same === 'no' ? a : b;
 }
 
-// Whether a judge's yes holds for an item of this size: the watched size,
-// unless the brand does not matter (then any size of the same measure,
-// compared per kg, litre or piece), or the size is ticked (the watched size).
-export function judgeSizeOk(item, product) {
+// Whether a judge's yes holds for an item of this size. With a basis, any
+// size of the same measure the store itself states (`own`) is compared per
+// kg, litre or piece; a size only the judge read must be the watched one,
+// unless the brand does not matter. The size ticked: the watched size.
+export function judgeSizeOk(item, product, { own = null } = {}) {
   if (product?.basis && !matchOf(product).brand) return comparableItem(item, product) !== false;
+  if (product?.basis && own) return comparableItem(own, product) !== false;
   return sameItemSize(item, product?.item) !== false;
 }
 
+// Words that name another form of a product (2026-12-08). Replaying the first
+// index after the migration, the judge for other sizes called Puck mozzarella
+// slices the watched Puck mozzarella and two Amazon "Tenderina sandwich tuna"
+// titles the Tenderina in sunflower oil, while the same listings at other
+// stores got two noes. A yes for another size whose title says one of these
+// and the watched name does not stops at unsure: the owner decides.
+const FORM_STEMS = Object.freeze({
+  slices: ['شرائح', 'شرايح', 'شريحه', 'slice'],
+  sandwich: ['ساندوتش', 'ساندويتش', 'ساندويش', 'سندويتش', 'سندويش', 'سندوتش', 'sandwich'],
+});
+const FOLDED_FORMS = Object.entries(FORM_STEMS).map(([form, stems]) => [form, stems.map((s) => foldPhrase(s).trim())]);
+
+export function otherForm(listing, product) {
+  const words = (text) => foldPhrase(text).trim().split(' ').filter(Boolean);
+  const own = words(listingText(listing));
+  const ref = words([product?.name, product?.nameEn].filter(Boolean).join(' '));
+  for (const [form, stems] of FOLDED_FORMS) {
+    const says = (tokens) => tokens.some((t) => stems.some((s) => t.includes(s)));
+    if (says(own) && !says(ref)) return form;
+  }
+  return null;
+}
+
 // The combined answer, held to the rules: an assortment is never a match; a
-// size the listing or the judge states that contradicts the watched one rejects.
-export function judgedVerdict(listing, product, answer, { assortment = null } = {}) {
+// size the listing or the judge states that contradicts the watched one
+// rejects; another size in another form (`otherForm`) stops at unsure.
+export function judgedVerdict(listing, product, answer, { assortment = null, otherSize = false } = {}) {
   if (!answer) return { verdict: VERDICT.WAITING, by: null, reason: REASON.JUDGE_WAITING };
   if (answer.same === 'no') return { verdict: VERDICT.REJECT, by: 'judge', reason: REASON.JUDGE_NO, detail: answer.why || null };
   if (answer.same === 'unsure' || assortment) {
@@ -927,8 +964,12 @@ export function judgedVerdict(listing, product, answer, { assortment = null } = 
   }
   const q = readQuantity(listing, { aiItems: answer.items });
   const item = q.each || answer.item;
-  if (!judgeSizeOk(item, product)) {
+  if (!judgeSizeOk(item, product, { own: q.each })) {
     return { verdict: VERDICT.REJECT, by: 'judge', reason: REASON.OTHER_SIZE, detail: `${formatItem(item)} ≠ ${formatItem(product.item)}` };
+  }
+  const form = otherSize ? otherForm(listing, product) : null;
+  if (form) {
+    return { verdict: VERDICT.UNSURE, by: 'judge', reason: REASON.JUDGE_UNSURE, detail: `${form}, which the watched name does not say${answer.why ? ` · ${answer.why}` : ''}` };
   }
   return { verdict: VERDICT.MATCH, by: 'judge', reason: REASON.JUDGE_YES, detail: answer.why || null, aiItems: answer.items, aiItem: answer.item };
 }

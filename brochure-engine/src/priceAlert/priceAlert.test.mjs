@@ -7,14 +7,15 @@ import {
   basisOf, comparableItem, formatItem, plausibility, readQuantity, referenceValue, rowValue, valueOf,
 } from './quantity.js';
 import {
-  VERDICT, buildJudgeRequest, buildProduct, carryKey, combineVotes, conflictWith, judgedVerdict, legacyKey, listingKey,
-  namesBrand, normalizeMatch, parseJudgeReply, queriesFor, ruleVerdict, sharesProductWord, statedVariants,
+  VERDICT, SIZES_JUDGE_MODEL, buildJudgeRequest, buildProduct, carryKey, combineVotes, conflictWith, judgeSizeOk, judgedVerdict,
+  legacyKey, listingKey, namesBrand, normalizeMatch, otherForm, parseJudgeReply, queriesFor, ruleVerdict, sharesProductWord, statedVariants,
+  withoutOtherSizeJudge,
 } from './identity.js';
 import {
   alertId, bestOf, decideRound, endedAlerts, endedQuestions, plausibilityOf, questionsFrom,
 } from './decide.js';
 import { createMemoryPriceAlertStore } from './store.js';
-import { sweepWatch } from './sweep.js';
+import { createSizesJudge, sweepWatch, workersAiInputs } from './sweep.js';
 import { flyerPass, minuteTick, runPass, runRound } from './schedule.js';
 import { eventItem, handlePriceAlerts, matchView } from './api.js';
 import { flyerEntry } from './sources.js';
@@ -195,12 +196,45 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   const typed = buildProduct({ listing: REF, provider: 'panda', typed: 'حليب المراعي الطويل', match: { brand: false } });
   eq(queriesFor({ ...typed, match: product.match }), buildProduct({ listing: REF, provider: 'panda', typed: 'حليب المراعي الطويل' }).queries,
     'ticks set back: the default words again, the typed search too');
-  // Another size, brand ticked: only the rules may call it the watched
-  // product (dry run 2026-12-08: the judge's yes to other sizes was almost
-  // always another brand or product). Any brand: the judge decides the kind.
+  // Another size: the judge for other sizes decides (2026-12-08: Qwen; the
+  // watched size's ministral-14b called other brands "the same"). With no
+  // such judge, the brand ticked refuses another title; any brand asks the
+  // watched size's judge, as before.
   const premium = { id: 'PR', name: 'Almarai Milk Premium 2L', price: 9 };
-  eq(ruleVerdict(entry('tamimi', premium), product).reason, 'other_size', 'brand ticked: another size with another title is refused, never judged');
+  eq([ruleVerdict(entry('tamimi', premium), product).verdict, ruleVerdict(entry('tamimi', premium), product).otherSize], [null, true],
+    'brand ticked: another size with another title goes to the judge for other sizes');
+  eq([withoutOtherSizeJudge(premium, product).reason, withoutOtherSizeJudge(premium, product).detail], ['other_size', '2 L ≠ 1 L, another title'],
+    'no judge for other sizes: another title stays out, as the rules alone had it');
+  eq(withoutOtherSizeJudge(premium, anyBrand), null, 'no judge for other sizes, any brand: the watched size’s judge decides');
   eq(ruleVerdict(entry('tamimi', premium), anyBrand).verdict, null, 'any brand: it goes to the judge');
+  eq([ruleVerdict(entry('tamimi', premium), sized).verdict, ruleVerdict(entry('tamimi', premium), sized).reason, ruleVerdict(entry('tamimi', premium), sized).otherSize],
+    [VERDICT.REJECT, 'other_size', undefined], 'the size ticked: another size never reaches a judge');
+  eq(ruleVerdict(entry('tamimi', { id: 'OJ', name: 'المراعي عصير برتقال طازج 2 لتر', price: 9 }), product).reason, 'other_product',
+    "another size naming none of the product's words is another product, brand ticked too");
+  // A judge's yes holds for any size the store states, compared per kg, litre
+  // or piece; a size only the judge read must be the watched one.
+  eq([judgeSizeOk({ value: 2000, unit: 'ml' }, product, { own: { value: 2000, unit: 'ml' } }),
+    judgeSizeOk({ value: 2000, unit: 'ml' }, product), judgeSizeOk({ value: 2000, unit: 'ml' }, sized, { own: { value: 2000, unit: 'ml' } }),
+    judgeSizeOk({ value: 500, unit: 'g' }, product, { own: { value: 500, unit: 'g' } })], [true, false, false, false],
+  "the store's own size: any of the same measure; the judge's read: the watched size; the size ticked: the watched size; grams ≠ litres");
+  eq(judgedVerdict({ id: 'T2', name: 'Almarai Long Life Milk 2L', price: 9 }, product, { same: 'yes', items: null, item: null, why: 'same' }).verdict,
+    VERDICT.MATCH, "a yes on another size the store states is a match");
+  eq(judgedVerdict({ id: 'U', name: 'Almarai Long Life Milk', price: 9 }, product, { same: 'yes', items: null, item: { value: 2000, unit: 'ml' }, why: 'same' }).reason,
+    'other_size', 'a yes on a size only the judge read must be the watched size');
+  // Another size in another form (replay 2026-12-08: Puck slices and the
+  // Tenderina sandwich tuna got two yeses): unsure, the owner decides.
+  const puckRef = buildProduct({ listing: { id: 'PK9', name: 'PUCK MOZZARELLA', brand: 'Puck', size: '900GM', price: 28.76 }, provider: 'prime' });
+  const yes = { same: 'yes', items: null, item: null, why: 'same brand and type' };
+  const slices = { id: 'SL', name: 'Puck Mozzarella Slices Cheese 150 gm', price: 19.95 };
+  const shredded = { id: 'SH', name: 'Puck Mozzarella Shredded Cheese 400g', price: 21.7 };
+  eq([judgedVerdict(slices, puckRef, yes, { otherSize: true }).verdict, judgedVerdict(slices, puckRef, yes, { otherSize: true }).detail],
+    [VERDICT.UNSURE, 'slices, which the watched name does not say · same brand and type'], 'slices of another size: unsure');
+  eq(judgedVerdict(shredded, puckRef, yes, { otherSize: true }).verdict, VERDICT.MATCH, 'shredded of another size: a match (the owner said yes)');
+  eq(judgedVerdict(slices, puckRef, yes).verdict, VERDICT.MATCH, "the watched size's judge is held as before");
+  const tenderina = buildProduct({ listing: { id: 'GT', name: 'قودي تونة تندرينا في زيت دوار الشمس 80غرام', price: 6 }, provider: 'danube' });
+  eq([otherForm({ name: 'تونة توندرينا للساندوتشات من جودي، 185 غ' }, tenderina), otherForm({ name: 'Goody Tenderina Sandwich Tuna- 185gm' }, tenderina),
+    otherForm({ name: 'Goody Tenderina Tuna 185g' }, tenderina), otherForm({ name: 'المراعي شرائح جبنة شيدر 400 جم' }, { name: 'المراعي شرائح جبنة شيدر 200 جم' })],
+  ['sandwich', 'sandwich', null, null], 'another form: said by the listing and not by the watched name');
   const twoLitre = { id: 'TL', name: 'المراعي حليب طويل الأجل كامل الدسم 2 لتر', price: 9 };
   eq([ruleVerdict(entry('tamimi', twoLitre), product).verdict, ruleVerdict(entry('tamimi', twoLitre), product).reason], [VERDICT.MATCH, 'same_title'], 'the same title in another size matches by the rules');
   const puck = buildProduct({ listing: { id: 'PK', name: 'PUCK MOZZARELLA', brand: 'Puck', size: '900GM', price: 31.95 }, provider: 'prime', match: { brand: false } });
@@ -458,6 +492,72 @@ function world() {
   const r2 = await runPass(ctx, {}, p2, { now: t1 });
   w = await store.getWatch('ws');
   eq([r2.alerted, w.seedPending, w.state.lastAlert?.kind], [[], false, 'seed'], 'the deal the judge settled later was there at creation: seeded, not alerted');
+}
+
+// Other sizes go to their own judge (2026-12-08, Qwen on Workers AI), two
+// votes, never the watched size's; a yes is a match valued per litre. With
+// no such judge (no AI binding) the rules alone decide, as before.
+{
+  const twoLitre = { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 };
+  const premium2 = { id: 'T8', name: 'Almarai Milk Premium 2L', price: 7 };
+  const sandwich2 = { id: 'T9', name: 'Almarai Milk For Sandwich 2L', price: 7 };
+  const run = async (sizesJudge) => {
+    const { ctx, listings, calls } = world();
+    listings.tamimi.push(twoLitre, premium2, sandwich2);
+    const sized = { calls: 0, ids: [], products: [] };
+    ctx.priceAlertSizesJudge = sizesJudge && (async (p, candidates) => {
+      sized.calls += 1;
+      sized.products.push(p);
+      return { results: candidates.map((c) => { sized.ids.push(c.listing.id); return sizesJudge(c.listing); }) };
+    });
+    const store = ctx.priceAlertStore;
+    await store.createWatch({ id: 'wz', profileId: PROFILE_A, createdAt: '2026-12-08T04:00:00Z', product, targetEach: 4.5 });
+    const sweep = async (at) => {
+      await sweepWatch(ctx, await store.getWatch('wz'), { mode: 'index', stores: ['tamimi'], now: new Date(at) });
+      return new Map((await store.listListings('wz')).map((r) => [r.listingId, r]));
+    };
+    const rows = await sweep('2026-12-08T04:00:00Z');
+    return { rows, calls, sized, sweep };
+  };
+  const yesNo = (l) => ({ same: l.id === 'T8' ? 'no' : 'yes', items: null, item: null, why: l.id === 'T8' ? 'premium line' : 'same milk' });
+  const a = await run(yesNo);
+  eq([a.sized.calls, [...new Set(a.sized.ids)].sort()], [2, ['T7', 'T8', 'T9']], 'the other sizes go to the judge for other sizes, two votes');
+  ok(['T7', 'T8', 'T9'].every((id) => !a.calls.judged.includes(id)), "the watched size's judge never sees another size");
+  eq([a.rows.get('T9').verdict, a.rows.get('T9').reason], [VERDICT.UNSURE, 'judge_unsure'], 'two yeses on another size in another form (sandwich): unsure');
+  eq([a.rows.get('T7').verdict, a.rows.get('T7').verdictBy, a.rows.get('T7').reason, a.rows.get('T7').value],
+    [VERDICT.MATCH, 'judge', 'judge_yes', 4], 'a yes on 2 L at 8.00 is a match at 4.00 a litre');
+  eq([a.rows.get('T8').verdict, a.rows.get('T8').reason], [VERDICT.REJECT, 'judge_no'], "the judge's no on another line is a no");
+  ok(a.sized.products.every((p) => p.basis?.unit === 'ml'), 'the judge is given the watch with its basis');
+  // Kept: the next sweep asks nothing again, and the match holds at 2 L.
+  const again = await a.sweep('2026-12-08T16:00:00Z');
+  eq([a.sized.calls, again.get('T7').verdict, again.get('T7').value], [2, VERDICT.MATCH, 4], 'kept: not asked again, still a match at 4.00 a litre');
+  const b = await run(null);
+  eq([b.rows.get('T7').verdict, b.rows.get('T7').reason, b.rows.get('T7').reasonText], [VERDICT.REJECT, 'other_size', '2 L ≠ 1 L, another title'],
+    'no judge for other sizes: another title stays out, as before');
+}
+
+// The judge for other sizes on Workers AI: Qwen, JSON mode, thinking off, the
+// very request of the judge for the watched size; a reply cut off is an error.
+{
+  const seen = [];
+  const reply = (content, finish = 'stop') => ({ choices: [{ message: { content }, finish_reason: finish }] });
+  const ai = { async run(model, inputs) { seen.push({ model, inputs }); return reply('{"results":[{"i":1,"same":"yes","items":null,"itemSize":null,"why":"same milk"}]}'); } };
+  const judge = createSizesJudge({ priceAlertAi: ai });
+  const out = await judge(product, [{ store: 'tamimi', listing: { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 } }]);
+  eq(out.results[0]?.same, 'yes', 'the reply is read like the other judge’s');
+  eq([seen[0].model, seen[0].model, seen[0].inputs.response_format.type, seen[0].inputs.chat_template_kwargs.enable_thinking, seen[0].inputs.temperature],
+    [SIZES_JUDGE_MODEL, '@cf/qwen/qwen3.8-27b', 'json_object', false, 0], 'Qwen 3.8 27B in JSON mode, thinking off');
+  const asked = buildJudgeRequest(product, [{ store: 'tamimi', listing: { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 } }]);
+  eq(seen[0].inputs.messages, asked.messages, 'asked word for word what the judge for the watched size is asked');
+  ok(asked.messages[1].content.includes('Size per item: 1 L'), 'the watched size is stated; the code compares other sizes per litre');
+  eq(workersAiInputs({ messages: [], max_tokens: 200 }).max_completion_tokens, 600, 'room for the reply');
+  const cut = createSizesJudge({ priceAlertAi: { async run() { return reply('{"results":[', 'length'); } } });
+  let error = null;
+  try { await cut(product, [{ store: 'x', listing: { id: 'A', name: 'x' } }]); } catch (err) { error = err.message; }
+  eq(error, 'judge (sizes): reply cut off', 'a reply cut off is an error, never a verdict');
+  eq([createSizesJudge({}), createSizesJudge({ priceAlertAi: {} })], [null, null], 'no AI binding: no judge for other sizes');
+  eq(buildJudgeRequest(product, [{ store: 'x', listing: { id: 'A', name: 'x' } }]).messages[0].content.includes('PER ITEM across stores, in any pack size'), true,
+    "the watched size's judge is asked exactly as before");
 }
 
 const flyerRow = (id, price) => ({

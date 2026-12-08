@@ -615,6 +615,8 @@ function buildContext(env) {
     priceAlertStore: env.DB ? createD1PriceAlertStore(env.DB) : null,
     enrichmentFeed: env.DB ? createEnrichmentFeed(env.DB) : null,
     priceAlertEnv: { VAPID_PRIVATE_JWK: env.VAPID_PRIVATE_JWK || null },
+    // Workers AI (2026-12-08): the price alert's judge for other sizes.
+    priceAlertAi: env.AI || null,
     self: env.SELF,
     crons: CRONS,
   };

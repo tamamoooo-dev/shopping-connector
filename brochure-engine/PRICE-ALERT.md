@@ -89,8 +89,9 @@ the size; the value should be our priority."
   next index pass seeds, §7.4, so nothing already there alerts), and when the
   brand or a variant changed, the judge's answers are asked again. The owner's
   own answers stay.
-- With every default tick the judge's prompt is byte for byte the benchmarked
-  one (`identity.js judgeSystemFor`).
+- With every default tick the watched size's judge prompt is byte for byte the
+  benchmarked one (`identity.js judgeSystemFor`). The judge for other sizes
+  gets the very same request (§5.2 rung 10b).
 - A watch without a basis (made before 2026-12-08 and not moved yet) shows the
   size ticked and locked; `PATCH {match}` answers 409.
 
@@ -165,24 +166,38 @@ site moves and duplicate flyer tiles reuse one verdict:
    It ships only with 0 false matches on the benchmark.
 
    **8b. Another size (2026-12-08):** a listing of another item size that no rung
-   above matched:
-   - **brand ticked** (the default) → reject ("other size, another title").
-     Another size counts only by a rule: the same title apart from the size,
-     agreement, a barcode, or the owner's yes. Asked about other sizes, the
-     judge said "yes" to other brands and other products (dry run 2026-12-08:
-     5 of 5 such yeses wrong);
-   - **brand unticked:** a listing naming none of the product's words → reject
-     (other product); the rest go to the judge, which decides the kind of
-     product.
+   above matched (the size unticked):
+   - naming none of the product's words beyond the brand → reject (other
+     product: Goody mayonnaise on a Goody tuna watch);
+   - the rest go to **the judge for other sizes** (rung 10b), the brand ticked
+     or not. Without it (no AI binding) the brand ticked refuses another title
+     ("other size, another title") and any brand asks rung 10's judge, as
+     before 10b.
 9. **Kept verdict:** the same listing key, or the same store + normalized name +
    size, was decided before → reuse it.
-10. **Judge:** `ministral-14b-2512`, two votes, batches of 20, at most 60
-    listings per sweep.
+10. **Judge (the watched size):** `ministral-14b-2512`, two votes, batches of
+    20, at most 60 listings per sweep.
     - two yeses → match;
     - two noes → reject;
     - anything else → **unsure**, and unsure is kept: it is never asked again.
-    - A judge "yes" on another size stands only with the brand unticked
-      (`judgeSizeOk`); with the brand ticked it is refused as other size.
+    - A "yes" holds for a size only it read when that is the watched size;
+      with any brand, for any size of the same measure (`judgeSizeOk`).
+
+    **10b. Judge for other sizes (2026-12-08, owner: "add ai either Claude
+    through sdk or qwen in cloudflare"):** `@cf/qwen/qwen3.8-27b` on Workers AI
+    through the Worker's AI binding (no key), JSON mode, thinking off, 90 s a
+    call; asked word for word what rung 10 asks (the prompt says size and pack
+    count are checked by code). Two votes, batches of 20, at most 60 listings a
+    sweep in an index pass and 20 otherwise, possible deals first. A "yes" holds
+    for any size of the same measure the store itself states, except **another
+    form**: a title saying slices or sandwich (شرائح, ساندوتش, …) that the
+    watched name does not say stops at unsure (`otherForm`), so the owner
+    decides. Measured on the live watches' other sizes (§15): 0 wrong yeses
+    where `ministral-14b` gave 2 false deals (other brands called "the same");
+    the replay of the first index found 4 wrong yeses, all another form, and
+    none after the form rule. A prompt telling it any size is the same product
+    was dropped: one vote then called six cheap jars of another brand the
+    watched peanut butter.
 
 Rules carried from v4: pack count is never identity; size per item is identity
 only with the size ticked (2026-12-08); an assortment is never a match; an unsure never becomes a yes by re-asking;
@@ -361,6 +376,7 @@ Every network call has a timeout: store search 20 s, judge 45 s.
 | Mini marts | 1 D1 read |
 | Index / state writes | ≤12 D1 statements (100 rows each) |
 | Judge | ≤3 batches × 2 votes = ≤6 Mistral requests, only for new keys |
+| Judge for other sizes | ≤3 batches × 2 votes = ≤6 Workers AI requests, only for new keys of another size |
 
 **Round:**
 - 90 watches × 2 rounds = 180 runs a day, each a SELF child with ≤45
@@ -375,6 +391,17 @@ Every network call has a timeout: store search 20 s, judge 45 s.
   keeps its share.
 - Worst day (90 new watches): 540 requests, spread by the 2-per-tick index cap.
   That is about 45 minutes of a 30/min key.
+
+**Judge for other sizes (Workers AI, 2026-12-08):**
+- ~200 neurons a request (a batch of 20: ~1,600 tokens in, ~480 out;
+  measured). Workers Paid includes 10,000 neurons a day for every Worker of
+  the account; beyond that $0.011 per 1,000.
+- The first index after the 2026-12-08 migration: 765 other sizes on the 8
+  live watches (319 on one). Replayed: 84 requests, 18,317 neurons, once
+  (≈ $0.09 beyond the included 10,000). Then only new listings of another
+  size: a few requests a day.
+- Latency: half the replies in 13 s, nine in ten within 22 s, the slowest 56 s;
+  the call gives up at 90 s and the listings wait for the next pass.
 
 **Flyer pass:**
 - 1 rowid-range read + 1 read of active watches + ≤3 × 4 D1 searches a minute,
@@ -498,7 +525,7 @@ checks), which now feeds v5.
 | `identity.js` | pure | reference, listing key, the ladder, the judge request and reply |
 | `decide.js` | pure | best, episodes, alerts, ending, questions |
 | `sources.js` | runtime | online stores, flyers, Mini marts |
-| `sweep.js` | runtime | one sweep: gather → identify → value → decide → write |
+| `sweep.js` | runtime | one sweep: gather → identify → value → decide → write; the two judges (Mistral; Qwen on Workers AI for other sizes) |
 | `schedule.js` | runtime | rounds, index passes, flyer pass, leases |
 | `store.js` | runtime | D1 + memory stores for the 7 tables |
 | `push.js` | runtime | VAPID JWT, payload-free Web Push |
@@ -526,6 +553,18 @@ App: `src/priceAlerts.js` (the tab and the dialog). Every engine call is in
   - `conflicts.mjs`: 0 conflicts on the same product, 0 of 1,060 twin pairs;
   - replay of the 8 live watches under the new rules: 20 new other-size
     matches, all right, none a deal; no listing would alert on a judge yes.
+- **Judge for other sizes (2026-12-08)**, same report: the live watches' other
+  sizes that a rule cannot settle, 472 labelled by hand (51 the product, 411
+  not, 10 unclear), two votes as the sweep asks:
+  - `ministral-14b`: 20 found, 2 false deals (other brands "the same");
+  - Qwen 3.8 27B (Workers AI): 39 found, **0 wrong**;
+  - Claude Haiku 5.5 (Agent SDK on the PC): 47 found, 5 wrong, 1 a false deal.
+  It ships with Qwen and the prompt of rung 10 unchanged: 0 wrong yeses.
+  Replay of the first index after the migration (`replay-other-sizes.mjs`,
+  all 765 other sizes in the sweep's batches, 84 requests, 0 failed): 45
+  matches, 4 of them wrong (Puck slices, Amazon's Tenderina sandwich tuna);
+  with the form rule 41 (39 right, 2 unclear, 0 wrong), the 2 Tenderina
+  185 g deals among them.
 - **Migration** `migrate-2026-12-08-price-alert-value.mjs`: generated SQL,
   rehearsed twice on node:sqlite (the second run must change nothing); run
   only after the engine deploy, with no lease held, away from the rounds.

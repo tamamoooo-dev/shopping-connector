@@ -7,8 +7,9 @@
 import { MISTRAL_URL, postMistral } from '../offers/enrich.js';
 import { createKeyChain, MISTRAL_POOL_DEFINITIONS, withFailover } from '../offers/mistralKeys.js';
 import {
-  JUDGE_BATCH, MAX_JUDGED_PER_SWEEP, VERDICT, barcodesOf, buildJudgeRequest, carryKey, combineVotes,
+  JUDGE_BATCH, MAX_JUDGED_PER_SWEEP, SIZES_JUDGE_MODEL, VERDICT, barcodesOf, buildJudgeRequest, carryKey, combineVotes,
   REASON, judgeSizeOk, judgedVerdict, legacyKey, listingKey, parseJudgeReply, ruleVerdict, siblingBarcode, tokenOverlap,
+  withoutOtherSizeJudge,
 } from './identity.js';
 import {
   comparableItem, formatItem, listingText, readQuantity, referenceValue, rowValue, sameItemSize, sizeText, statedPack, valueOf,
@@ -23,6 +24,12 @@ export const JUDGE_TIMEOUT_MS = 45 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 export const QUESTIONS_PER_SWEEP = 3;
 const JUDGE_BATCHES = { index: 3, round: 1, flyers: 1, observe: 1 };
+// Other sizes (2026-12-08): a batch of 20 is ~200 neurons a vote on Workers AI;
+// Qwen took 13 s for half its replies, at most 56 s (benchmark), hence its own
+// time limit. A first index after the 2026-12-08 migration finds up to ~320
+// other sizes on one watch: 60 a pass clears that in 6 of its 8 passes.
+const SIZES_JUDGE_BATCHES = { index: 3, round: 1, flyers: 1, observe: 1 };
+export const SIZES_JUDGE_TIMEOUT_MS = 90 * 1000;
 const REFRESH_SEEN_MS = 24 * 60 * 60 * 1000;
 const CONFLICT_REASONS = new Set(['other_brand', 'conflict', 'flavour', 'bundle']);
 
@@ -42,6 +49,47 @@ export function createJudge(ctx, { fetchImpl = fetch } = {}) {
     }, { maxRateRetries: 1 });
     return parseJudgeReply(raw, candidates.length);
   };
+}
+
+// The judge for other sizes (2026-12-08, owner: "add ai either Claude through
+// sdk or qwen in cloudflare"): Qwen on Workers AI through the Worker's AI binding
+// (no key), asked exactly what the judge for the watched size is asked; the
+// code compares the sizes per kg, litre or piece. Benchmark: 0 wrong yeses
+// where ministral-14b gave 2 false deals. `ctx.priceAlertSizesJudge`
+// overrides (tests, benchmark); with no binding there is none
+// (withoutOtherSizeJudge).
+export function createSizesJudge(ctx) {
+  if (ctx.priceAlertSizesJudge !== undefined) return ctx.priceAlertSizesJudge;
+  const ai = ctx.priceAlertAi;
+  if (typeof ai?.run !== 'function') return null;
+  return async (product, candidates) => {
+    const body = buildJudgeRequest(product, candidates, { model: SIZES_JUDGE_MODEL });
+    const result = await withTimeout(ai.run(SIZES_JUDGE_MODEL, workersAiInputs(body)), SIZES_JUDGE_TIMEOUT_MS, 'judge (sizes) timed out');
+    const choice = result?.choices?.[0];
+    if (choice?.finish_reason === 'length') throw new Error('judge (sizes): reply cut off');
+    const content = choice?.message?.content ?? result?.response ?? null;
+    return parseJudgeReply(typeof content === 'string' ? content : JSON.stringify(content), candidates.length);
+  };
+}
+
+// A judge request as Workers AI's chat models take it: JSON mode, thinking off
+// (it answers in ~13 s a batch of 20; measured 2026-12-08).
+export function workersAiInputs(body) {
+  return {
+    messages: body.messages,
+    response_format: { type: 'json_object' },
+    chat_template_kwargs: { enable_thinking: false },
+    max_completion_tokens: body.max_tokens + 400,
+    temperature: 0,
+  };
+}
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 // Barcodes with SETTLED identity: the product's, the anchor's, the owner's.
@@ -158,7 +206,7 @@ export async function sweepWatch(ctx, watch, {
   for (const [key, entry] of candidates) {
     const rule = ruleVerdict(entry, product, { kept, barcodes });
     if (rule.verdict) decided.set(key, rule);
-    else toJudge.push({ ...entry, assortment: rule.assortment || null });
+    else toJudge.push({ ...entry, assortment: rule.assortment || null, otherSize: Boolean(rule.otherSize) });
   }
   // A barcode twin of a listing that is provably another product is too.
   const twinClash = new Map();
@@ -174,52 +222,69 @@ export async function sweepWatch(ctx, watch, {
     toJudge.splice(toJudge.indexOf(c), 1);
   }
 
-  // 5. The judge: possible deals first, one judgement per product (a store's
-  // pack sizes of one product share it), two votes each.
+  // 5. The judges: possible deals first, one judgement per product (a store's
+  // pack sizes of one product share it), two votes each. The watched size
+  // goes to `judge`; another size to the judge for other sizes (2026-12-08),
+  // and with none it is left as the rules alone would have it.
   const judge = createJudge(ctx);
-  const budget = Math.min(MAX_JUDGED_PER_SWEEP, JUDGE_BATCH * (JUDGE_BATCHES[mode] || 1));
+  const sizesJudge = createSizesJudge(ctx);
+  if (!sizesJudge) {
+    for (const c of [...toJudge]) {
+      if (!c.otherSize) continue;
+      const d = withoutOtherSizeJudge(c.listing, product);
+      if (d) { decided.set(c.key, d); toJudge.splice(toJudge.indexOf(c), 1); } else c.otherSize = false;
+    }
+  }
   const rank = (c) => {
     const v = valueOf(c.listing, product);
     const val = Number.isFinite(v.value) ? v.value : v.values?.length ? Math.max(...v.values) : Infinity;
     return [val <= target * 1.25 ? 0 : 1, -tokenOverlap(c.listing, product)];
   };
   toJudge.sort((a, b) => { const x = rank(a); const y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
-  const packs = new Map();
-  const products = [];
-  for (const c of toJudge) {
-    const base = `${c.store}|${String(c.listing.id).split('~v')[0]}`;
-    if (packs.has(base)) packs.get(base).push(c);
-    else { packs.set(base, [c]); products.push(c); }
-  }
-  const judged = products.slice(0, judge ? budget : 0);
-  const lanes = Math.ceil(judged.length / JUDGE_BATCH);
-  const second = [];
-  for (let lane = 0; lane < lanes; lane += 1) for (let i = lane; i < judged.length; i += lanes) second.push(judged[i]);
-  second.reverse();
-  const batches = [];
-  for (const [pass, list] of [judged, second].entries()) {
-    for (let i = 0; i < list.length; i += JUDGE_BATCH) batches.push({ pass, batch: list.slice(i, i + JUDGE_BATCH) });
-  }
-  const votes = new Map(judged.map((c) => [c.key, [null, null]]));
+  const groups = [
+    { name: 'judge', fn: judge, list: toJudge.filter((c) => !c.otherSize), batches: JUDGE_BATCHES[mode] || 1 },
+    { name: 'judge (sizes)', fn: sizesJudge, list: toJudge.filter((c) => c.otherSize), batches: SIZES_JUDGE_BATCHES[mode] || 1 },
+  ];
+  const judged = [];
   let judgeCalls = 0;
   let judgeErrors = 0;
-  await Promise.all(batches.map(async ({ pass, batch }) => {
-    try {
-      judgeCalls += 1;
-      const reply = await judge({ ...product, barcodes: barcodes.match }, batch.map((c) => ({ store: c.store, listing: c.listing })));
-      batch.forEach((c, i) => { votes.get(c.key)[pass] = reply.results[i] || null; });
-    } catch (err) {
-      judgeErrors += 1;
-      notes.push(`judge: ${err?.message || String(err)}`.slice(0, 200));
+  const baseOf = (c) => `${c.store}|${String(c.listing.id).split('~v')[0]}`;
+  await Promise.all(groups.map(async (group) => {
+    const packs = new Map();
+    const products = [];
+    for (const c of group.list) {
+      if (packs.has(baseOf(c))) packs.get(baseOf(c)).push(c);
+      else { packs.set(baseOf(c), [c]); products.push(c); }
+    }
+    const chosen = products.slice(0, group.fn ? Math.min(MAX_JUDGED_PER_SWEEP, JUDGE_BATCH * group.batches) : 0);
+    judged.push(...chosen);
+    const lanes = Math.ceil(chosen.length / JUDGE_BATCH);
+    const second = [];
+    for (let lane = 0; lane < lanes; lane += 1) for (let i = lane; i < chosen.length; i += lanes) second.push(chosen[i]);
+    second.reverse();
+    const batches = [];
+    for (const [pass, list] of [chosen, second].entries()) {
+      for (let i = 0; i < list.length; i += JUDGE_BATCH) batches.push({ pass, batch: list.slice(i, i + JUDGE_BATCH) });
+    }
+    const votes = new Map(chosen.map((c) => [c.key, [null, null]]));
+    await Promise.all(batches.map(async ({ pass, batch }) => {
+      try {
+        judgeCalls += 1;
+        const reply = await group.fn({ ...product, barcodes: barcodes.match }, batch.map((c) => ({ store: c.store, listing: c.listing })));
+        batch.forEach((c, i) => { votes.get(c.key)[pass] = reply.results[i] || null; });
+      } catch (err) {
+        judgeErrors += 1;
+        notes.push(`${group.name}: ${err?.message || String(err)}`.slice(0, 200));
+      }
+    }));
+    for (const c of chosen) {
+      const answer = combineVotes(...votes.get(c.key));
+      for (const m of packs.get(baseOf(c)) || [c]) {
+        const own = m === c || !answer ? answer : { ...answer, items: null, item: null };
+        decided.set(m.key, judgedVerdict(m.listing, product, own, { assortment: m.assortment, otherSize: m.otherSize }));
+      }
     }
   }));
-  for (const c of judged) {
-    const answer = combineVotes(...votes.get(c.key));
-    for (const m of packs.get(`${c.store}|${String(c.listing.id).split('~v')[0]}`) || [c]) {
-      const own = m === c || !answer ? answer : { ...answer, items: null, item: null };
-      decided.set(m.key, judgedVerdict(m.listing, product, own, { assortment: m.assortment }));
-    }
-  }
   for (const c of toJudge) if (!decided.has(c.key)) decided.set(c.key, judgedVerdict(c.listing, product, null));
 
   // The same maker's other item (another barcode, one item, for a watch on
@@ -279,10 +344,12 @@ export async function sweepWatch(ctx, watch, {
     let { verdict } = d;
     let reason = d.reason;
     // A kept verdict meets a listing whose stated size changed: size wins
-    // over anything but the owner (a judge's yes holds for the watched size
-    // only, unless the brand does not matter).
-    const stated = readQuantity(entry.listing).each || d.aiItem || d.carried?.item || null;
-    const sizeOk = d.by === 'judge' ? judgeSizeOk(stated, product) : comparableItem(stated, product) !== false;
+    // over anything but the owner (a judge's yes holds for any size of the
+    // same measure the store states; for a size only a judge read, the
+    // watched size, unless the brand does not matter: judgeSizeOk).
+    const own = readQuantity(entry.listing).each || null;
+    const stated = own || d.aiItem || d.carried?.item || null;
+    const sizeOk = d.by === 'judge' ? judgeSizeOk(stated, product, { own }) : comparableItem(stated, product) !== false;
     if (verdict === VERDICT.MATCH && d.by !== 'owner' && !sizeOk) {
       verdict = VERDICT.REJECT;
       reason = 'other_size';
