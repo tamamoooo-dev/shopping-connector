@@ -131,8 +131,12 @@ export function decideRound(prev = {}, round = {}) {
   return { kind, inDeal, isClose, deal, lastAlert, episode };
 }
 
-export function alertId(watchId, episode, key, kind) {
-  return `a_${watchId}_e${episode}_${fnv(key)}_${kind}`;
+// A "lower" alert carries its value: each further drop on one listing within
+// an episode is an alert of its own (with one id per kind, INSERT OR IGNORE
+// dropped the second drop on the same listing, its push too).
+export function alertId(watchId, episode, key, kind, value = null) {
+  const id = `a_${watchId}_e${episode}_${fnv(key)}_${kind}`;
+  return kind === 'lower' && Number.isFinite(value) ? `${id}_${Math.round(value * 10000)}` : id;
 }
 
 export function questionId(watchId, key) {
@@ -190,11 +194,17 @@ export function endedQuestions(openQuestions, rows, target, plausible = new Map(
 }
 
 // Open alerts whose deal has ended: its listing gone (an `ok` store missed it
-// twice, or it is no longer a match) or its value now above the target.
-export function endedAlerts(openAlerts, rows, target) {
+// twice, or it is no longer a match), its value now above the target (a
+// "close" alert: above the owner's close line), or a newer alert raised on the
+// same listing in this sweep (`fresh`): one card per listing, so one price per
+// link (2026-12-08).
+export function endedAlerts(openAlerts, rows, target, { closePct = null, fresh = [] } = {}) {
+  const newer = new Map();
+  for (const e of fresh) if (e.kind !== 'question' && e.listingKey) newer.set(e.listingKey, e.id);
   const ended = [];
   for (const a of openAlerts) {
     if (a.kind === 'question') continue;
+    if (newer.has(a.listingKey) && newer.get(a.listingKey) !== a.id) { ended.push(a.id); continue; }
     const row = rows.find((r) => r.key === a.listingKey);
     if (!row) { ended.push(a.id); continue; }
     if (row.current === false && row.missingRounds >= GONE_AFTER_MISSED) { ended.push(a.id); continue; }
@@ -202,8 +212,9 @@ export function endedAlerts(openAlerts, rows, target) {
     // Against the target the alert was raised under: a new target is a new
     // question, and never ends an offer that is still there at its price.
     const own = Number(a.targetEach) > 0 ? Number(a.targetEach) : target;
-    const line = a.kind === 'close' ? Infinity : own + EPS;
-    if (Number.isFinite(row.value) && row.value > line && a.kind !== 'close') ended.push(a.id);
+    const pct = Number(closePct);
+    const line = a.kind === 'close' ? (pct > 0 ? own * (1 + pct / 100) : Infinity) : own;
+    if (Number.isFinite(row.value) && row.value > line + EPS) ended.push(a.id);
   }
   return ended;
 }

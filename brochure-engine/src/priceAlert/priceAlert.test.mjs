@@ -182,6 +182,20 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   const raised = [{ id: 'r1', kind: 'lower', listingKey: 'lulu', targetEach: 5.4 }];
   eq(endedAlerts(raised, [{ key: 'lulu', verdict: VERDICT.MATCH, value: 4.75 }], 4.5), [], 'a target change does not end an offer that is still there');
   eq(endedAlerts(raised, [{ key: 'lulu', verdict: VERDICT.MATCH, value: 5.6 }], 4.5), ['r1'], 'it ends above the target it was raised under');
+
+  // A close alert ends above the owner's close line; a newer alert on the same
+  // listing ends the older one: one card per listing, one price per link.
+  const closeOpen = [{ id: 'c1', kind: 'close', listingKey: 'k', targetEach: 4 }];
+  eq(endedAlerts(closeOpen, [{ key: 'k', verdict: VERDICT.MATCH, value: 4.35 }], 4, { closePct: 10 }), [], 'a close alert stays within the close line');
+  eq(endedAlerts(closeOpen, [{ key: 'k', verdict: VERDICT.MATCH, value: 4.5 }], 4, { closePct: 10 }), ['c1'], 'and ends above it');
+  eq(endedAlerts(closeOpen, [{ key: 'k', verdict: VERDICT.MATCH, value: 9 }], 4), [], 'with no close percent it waits for the listing to go');
+  const two = [{ id: 't1', kind: 'target', listingKey: 'k', targetEach: 4 }, { id: 't2', kind: 'target', listingKey: 'm', targetEach: 4 }];
+  const both = [{ key: 'k', verdict: VERDICT.MATCH, value: 3.5 }, { key: 'm', verdict: VERDICT.MATCH, value: 3.9 }];
+  eq(endedAlerts(two, both, 4, { fresh: [{ id: 'l1', kind: 'lower', listingKey: 'k' }] }), ['t1'], 'a newer alert on the same listing ends the older one');
+  eq(endedAlerts(two, both, 4, { fresh: [{ id: 't1', kind: 'target', listingKey: 'k' }] }), [], 'the same alert raised again ends nothing');
+  eq(endedAlerts(two, both, 4, { fresh: [{ id: 'q1', kind: 'question', listingKey: 'k' }] }), [], 'a question ends no alert');
+  ok(alertId('w', 1, 'k', 'lower', 0.1) !== alertId('w', 1, 'k', 'lower', 0.095), 'each further drop on one listing is its own alert');
+  eq(alertId('w', 1, 'k', 'target', 3), alertId('w', 1, 'k', 'target'), 'a target alert id is unchanged');
 }
 
 // Questions worth answering (live 2026-12-07: 6 of the first 10 were noise):
@@ -375,10 +389,17 @@ const flyerRow = (id, price) => ({
   listings.tamimi[0].price = 48;
   r = await sweepWatch(ctx, await store.getWatch('w1'), { mode: 'round', now: new Date('2026-12-07T05:00:00Z') });
   eq(r.alerted.length, 1, 'a further drop alerts');
-  ok(r.alerted[0].endsWith('_lower'), 'as a lower alert');
+  ok(r.alerted[0].includes('_lower_'), 'as a lower alert');
   await store.updateWatch('w1', { stateJson: JSON.stringify(r.state) });
   r = await sweepWatch(ctx, await store.getWatch('w1'), { mode: 'round', now: new Date('2026-12-07T05:30:00Z') });
   eq(r.alerted, [], 'the same deal again: no second alert');
+  await store.updateWatch('w1', { stateJson: JSON.stringify(r.state) });
+  // A second further drop on the same listing: an alert of its own, and the
+  // first one ends (one card per listing, at today's price).
+  const firstLower = (await store.openEvents('w1')).filter((e) => e.kind === 'lower').map((e) => e.id);
+  listings.tamimi[0].price = 45;
+  r = await sweepWatch(ctx, await store.getWatch('w1'), { mode: 'round', now: new Date('2026-12-07T05:40:00Z') });
+  eq([r.alerted.length, r.ended], [1, firstLower], 'a second drop alerts again and ends the first');
   await store.updateWatch('w1', { stateJson: JSON.stringify(r.state) });
 
   // A store that fails keeps its listings; only `ok` stores conclude "gone".
@@ -473,6 +494,41 @@ const flyerRow = (id, price) => ({
   listings.danube[0].price = 3.5;
   const r3 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', now: new Date('2026-12-07T06:00:00Z') });
   eq(r3.asked, [], 'back at 3.50 it is not asked twice');
+}
+
+// A live alert carries what its listing costs now and when that was checked,
+// so the card shows the price its link opens (2026-12-08: the owner opened
+// alerts and found other prices); an ended one carries nothing.
+{
+  const { ctx, listings } = world();
+  const store = ctx.priceAlertStore;
+  await store.createWatch({ id: 'wn', profileId: PROFILE_A, createdAt: '2026-12-07T04:00:00Z', product, targetEach: 4.5 });
+  const step = async (iso, mode = 'round') => {
+    const r = await sweepWatch(ctx, await store.getWatch('wn'), { mode, now: new Date(iso) });
+    await store.updateWatch('wn', { stateJson: JSON.stringify(r.state), seedPending: false });
+    return r;
+  };
+  const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  const list = async () => {
+    const u = `https://e.test/price-alerts?profile=${PROFILE_A}`;
+    return (await (await handlePriceAlerts(new Request(u), new URL(u), ctx, {}, json)).json()).alerts;
+  };
+  await step('2026-12-07T04:00:00Z', 'index');
+  listings.tamimi[0].price = 48;
+  const r = await step('2026-12-07T05:00:00Z');
+  eq(r.alerted.length, 1, 'a drop alerts');
+  listings.tamimi[0].price = 47;
+  await step('2026-12-07T06:00:00Z');
+  let a = (await list()).find((x) => x.id === r.alerted[0]);
+  eq([a.value, a.now.value, a.now.price, a.now.pack, a.now.checkedAt], [4, 3.9167, 47, 12, '2026-12-07T06:00:00.000Z'],
+    'the card has today\'s price (still a deal, no new alert) and when it was read');
+  await step('2026-12-07T07:00:00Z');
+  a = (await list()).find((x) => x.id === r.alerted[0]);
+  eq(a.now.checkedAt, '2026-12-07T07:00:00.000Z', 'a quiet round that saw it again moves the check time on');
+  listings.tamimi[0].price = 60;
+  await step('2026-12-07T08:00:00Z');
+  a = (await list()).find((x) => x.id === r.alerted[0]);
+  eq([Boolean(a.endedAt), a.now], [true, undefined], 'above the target it ends and carries no price of today');
 }
 
 // The same maker's other item: another barcode on ONE item stops at unsure

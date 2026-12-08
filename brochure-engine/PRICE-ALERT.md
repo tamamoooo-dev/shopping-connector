@@ -181,7 +181,10 @@ reference's own value included.
 - **lower:** within an episode, the best falls at least 5% below the last
   alerted value. Each such drop gives one alert.
 - **No repeats:** the alert id is `a_<watch>_e<episode>_<hash(deal key)>_<kind>`,
-  inserted with `INSERT OR IGNORE`. A re-run round cannot alert twice.
+  inserted with `INSERT OR IGNORE`. A re-run round cannot alert twice. A
+  "lower" id also carries its value (`_<value × 10000>`): a second drop on the
+  same listing in one episode is an alert of its own (2026-12-08; one id per
+  kind had dropped it, its push too).
 - **Episode end:** for two rounds in a row no listing is at or below the target.
   The next dip starts a new episode and alerts again.
 
@@ -189,6 +192,15 @@ reference's own value included.
 Each round re-checks the deal behind every open alert. When that listing is gone
 or its value rose above the target, the alert is marked **ended** with the time.
 The tab shows "ended" instead of pretending the deal is still on.
+
+Added 2026-12-08, after the owner opened alerts and found other prices:
+- A "close" alert ends when its value rises above the owner's close line
+  (target × (1 + close %)). It used to wait for its listing to go.
+- A newer alert on the same listing ends the older one: one card per listing,
+  so one price per link.
+- A live alert's card shows the price its listing has today (`now`, §13),
+  not the one it was raised at. Within the target the price may move without
+  a new alert; the card follows it.
 
 ### 7.4 Creation never alerts on itself
 - The dialog suggests a target 10% under today's best value and refuses a target
@@ -320,12 +332,15 @@ Every network call has a timeout: store search 20 s, judge 45 s.
 
 **Header:** "Price alerts", plus one line: "Checked every day at 7 am and 7 pm".
 
-**Alerts:** newest first.
+**Alerts:** the deals still on, newest first.
 - Each row reads "{product} {value} a {unit} at {store}" (one line), then "pays
-  {price} for {pack} · target {target}".
-- Status: "still on" or "ended {date}".
+  {price} for {pack} · target {target}", at today's price (`now`).
+- Status: "still on (checked {time})".
 - Actions: **Open the deal** (the listing's own link) and **Add to cart**.
 - **Hide** removes the alert from the list only. It never deletes a watch.
+- **Ended alerts** fold under "Ended alerts (N)", closed: "was {value} at
+  {store} · {date}", with Hide only. Their link would open another price
+  (2026-12-08: the old v4 alerts did exactly that).
 
 **Questions:** "Is this your product?" with the picture, the store, the pack and
 the value, and the buttons **Yes, it is** / **No**.
@@ -383,7 +398,7 @@ to v4 finds its own data untouched.
 
 | Method and path | Does |
 |---|---|
-| `GET /price-alerts?profile=` | watches + alerts + questions + unseen count |
+| `GET /price-alerts?profile=` | watches + alerts + questions + unseen count; a live alert carries `now` = its listing's `{price, value, pack, inStock, checkedAt}` (`checkedAt`: the last time its source answered in full without missing it) |
 | `POST /price-alerts?profile=` | create `{listing, provider, targetEach, searchExtra}` |
 | `PATCH /price-alerts?profile=&id=` | `{targetEach?, status?, searchExtra?}` |
 | `DELETE /price-alerts?profile=&id=` | the watch, its listings, runs and events |

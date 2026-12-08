@@ -74,6 +74,22 @@ function eventView(e) {
   };
 }
 
+// What a live alert's listing costs now, and when that was last confirmed: its
+// source answered in full then and did not miss it (a listing row is only
+// rewritten when it changes). The card shows these, so its price is the one
+// its link opens (2026-12-08: alerts kept the price they were raised at).
+function nowOf(row, stores = {}) {
+  if (!row) return null;
+  const st = row.source === 'flyer' ? stores.flyers : row.source === 'minimart' ? stores.minimarts
+    : row.source === 'browser' ? stores[`browser:${row.store}`] : stores[row.store];
+  const times = [row.lastSeenAt];
+  if (st?.state === 'ok' && st.at && !(row.missingRounds > 0)) times.push(st.at);
+  return {
+    price: row.price, value: row.value, pack: row.pack, inStock: row.inStock,
+    checkedAt: times.filter(Boolean).sort().pop() || null,
+  };
+}
+
 function listingView(r) {
   return {
     key: r.key, store: r.store, source: r.source, name: r.name, brand: r.brand, sizeText: r.sizeText, link: r.link,
@@ -201,6 +217,10 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
     const events = await store.listEvents(profile, { limit: 60 });
     const alerts = events.filter((e) => e.kind !== 'question').map(eventView);
     const questions = events.filter((e) => e.kind === 'question' && !e.answeredAt && !e.endedAt).map(eventView);
+    const storesOf = new Map(watches.map((w) => [w.id, w.state?.stores || {}]));
+    await Promise.all(alerts.filter((a) => !a.endedAt && a.key).slice(0, 20).map(async (a) => {
+      a.now = nowOf(await store.getListing(a.watchId, a.key), storesOf.get(a.watchId));
+    }));
     return json({
       watches: watches.map((w) => watchView(w)),
       alerts,

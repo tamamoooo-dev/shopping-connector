@@ -365,7 +365,7 @@ export async function sweepWatch(ctx, watch, {
     pack: r.pack, itemLabel, targetEach: target, currency: watch.currency || 'SAR', store: r.store, source: r.source,
     name: r.name, link: r.link, image: r.image, listingKey: r.key, observedAt: nowIso, ...extra,
   });
-  if (decision.kind && best) events.push(eventOf(best, decision.kind, alertId(watch.id, decision.episode, best.key, decision.kind)));
+  if (decision.kind && best) events.push(eventOf(best, decision.kind, alertId(watch.id, decision.episode, best.key, decision.kind, best.value)));
   const questions = questionsFrom(rows, target, plausible, product).slice(0, QUESTIONS_PER_SWEEP);
   for (const q of questions) {
     events.push(eventOf(q.row, 'question', questionId(watch.id, q.row.key), { value: q.value, note: q.why }));
@@ -373,7 +373,10 @@ export async function sweepWatch(ctx, watch, {
     q.row._changed = true;
   }
   const open = (await ctx.priceAlertStore.openEvents(watch.id)).filter((e) => e.listingKey);
-  const ended = [...endedAlerts(open, rows, target), ...endedQuestions(open, rows, target, plausible, product, seenKeys)];
+  const ended = [
+    ...endedAlerts(open, rows, target, { closePct: watch.closePct, fresh: events }),
+    ...endedQuestions(open, rows, target, plausible, product, seenKeys),
+  ];
 
   // 9. Write.
   const writes = rows.filter((r) => r._changed).map(({ _changed, current, values, ...r }) => r);
