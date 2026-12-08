@@ -199,8 +199,8 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   const typed = buildProduct({ listing: REF, provider: 'panda', typed: 'حليب المراعي الطويل', match: { brand: false } });
   eq(queriesFor({ ...typed, match: product.match }), buildProduct({ listing: REF, provider: 'panda', typed: 'حليب المراعي الطويل' }).queries,
     'ticks set back: the default words again, the typed search too');
-  // Another size: the judge for other sizes decides (2026-12-08: Qwen; the
-  // watched size's ministral-14b called other brands "the same"). With no
+  // Another size: the judge for other sizes decides (2026-12-08: Claude Opus
+  // 5.5 on the PC; the watched size's ministral-14b called other brands "the same"). With no
   // such judge, the brand ticked refuses another title; any brand asks the
   // watched size's judge, as before.
   const premium = { id: 'PR', name: 'Almarai Milk Premium 2L', price: 9 };
