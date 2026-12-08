@@ -4,21 +4,25 @@ The single source of truth for price alerts. It replaces PRICE-WATCH.md (Value
 Watch v4 and the July product-anchored design), which is kept as history only.
 The audit behind this design is `Desktop/claude/PRICE-ALERT-AUDIT-2026-12-07.md`.
 
-Last validated: 2026-12-07
+Last validated: 2026-12-08
 
 ## 1. The promise
 
 The owner picks one product they buy. The engine then keeps one question
-answered: **"where is this exact product cheapest per item right now, and is
-that at or below my target?"** When the answer becomes yes, the owner is told
-once, and the alert shows whether the deal is still on.
+answered: **"where is this product cheapest per kilo, litre or piece right now,
+and is that at or below my target?"** When the answer becomes yes, the owner is
+told once, and the alert shows whether the deal is still on.
 
-- **This exact product:** the same brand, line, type, variant and size per item,
-  in any pack (one can, 4 cans, 12 cans), at any store, online or in this week's
-  flyers.
-- **Per item:** 12 × 1 L at 50.00 (4.17 a litre) beats 1 L at 5.00.
+- **This product:** the same brand, line, type and variant, in any size and any
+  pack (one can, 4 cans, 12 cans; 800 g or 1 kg), at any store, online or in
+  this week's flyers. Brand, each variant the name states and size are ticks
+  the owner can change (§3.1).
+- **Value first (owner, 2026-12-08):** "1000 g for 30 is better than 800 g at
+  28". 1 kg at 30.00 (30.00 a kilo) beats 800 g at 28.00 (35.00 a kilo);
+  12 × 1 L at 50.00 (4.17 a litre) beats 1 L at 5.00.
 - **Never a false alert:**
-  - a wrong size or a wrong product never alerts;
+  - a wrong product never alerts; with the size ticked, neither does another
+    size;
   - a price the engine cannot tie to a size never alerts;
   - an assortment price ("full fat / low fat / skimmed") is never a match.
 - **Never a lost deal in silence:** a listing that might be the product and
@@ -30,11 +34,13 @@ once, and the alert shows whether the deal is still on.
 
 | Word | Meaning |
 |---|---|
-| **watch** | one product + one target per item, owned by one profile |
+| **watch** | one product + one target per kilo, litre or piece, owned by one profile |
 | **listing** | one thing a store sells: an online product page, a flyer offer, a Mini mart offer, or a browser-check row |
 | **listing key** | the listing's stable identity (§5.1); verdicts are kept by it |
 | **item** | one unit of the product (one 1 L carton, one 80 g can, one roll) |
-| **value** | price per item, in SAR |
+| **basis** | what every price is compared per: 1 kg (sizes in grams), 1 L (millilitres) or 1 piece |
+| **value** | price per basis, in SAR (a watch made before 2026-12-08 and not moved yet: per item of its size) |
+| **ticks** | what must match: the brand, each variant the name states, the size (§3.1) |
 | **deal** | a matched listing whose value is at or below the target |
 | **question** | a listing the engine is unsure about that would be a deal if it is the product |
 | **round** | the 07:00 / 19:00 Riyadh check of every watch |
@@ -45,19 +51,48 @@ once, and the alert shows whether the deal is still on.
   `product_json` and fixed for the life of the watch:
   - names (Arabic, English), brand `{id, ar, en}`;
   - the item size `{value, unit}` and the pack it was sold in;
+  - the **basis** `{value, unit}`: 1000 g, 1000 ml or 1 pcs (`quantity.js
+    basisOf`);
+  - the **ticks** `match: {brand, size, open}` (§3.1);
   - barcodes, the store and listing id it came from, link, image;
-  - up to 4 search phrases.
-- **Target:** SAR **per item** (`target_each`). The dialog shows it both ways
-  ("4.17 a litre = 50.00 for 12") and refuses a target at or above today's best
-  value (§7.4).
+  - what the owner typed (`typed`, ≤80 characters), and up to 4 search
+    phrases.
+- **Target:** SAR **per basis** (`target_each`): per kilo, litre or piece. The
+  dialog shows it both ways ("4.17 a litre = 50.00 for 12 × 1 L") and refuses a
+  target at or above today's value (§7.4).
 - **Status:** `active` or `paused`. A paused watch is skipped by rounds and
   keeps everything.
 - **Search extra (optional):** an extra phrase that only widens the search and
   never changes the product.
 - **Limits:** 24 per profile, 90 in total (unchanged).
+- **No readable size:** a product whose size cannot be read is refused ("its
+  price per kg, litre or piece cannot be compared").
 - **Duplicates:** creating a watch for a product the profile already watches
   (same anchor listing, or same brand + item size + an agreement match, §5.3)
   is refused. The dialog offers "change its target" instead.
+
+### 3.1 Ticks (owner, 2026-12-08)
+"Nadec Full Fat Milk 1 L: Nadec is the brand and we should look for it, then a
+tick if it does not matter; full fat … then a tick if it does not matter; then
+the size; the value should be our priority."
+
+| Tick | Default | Ticked | Unticked |
+|---|---|---|---|
+| **Brand** (named, or "same brand" when the product has none) | ✓ | the listing must be the watched brand | any brand: the search drops the brand, the judge is told "Brand: any" |
+| **Each variant the name states**: fat (full fat / low fat / skimmed), freshness (fresh / long-life), medium (oil / water or brine), oil (sunflower / olive / corn / soy) | ✓ | that value only | that group is open: no conflict on it, the judge is told any value is fine |
+| **Size** | ☐ | the item size only (±6%), as before 2026-12-08 | any size of the same measure, compared per kilo, litre or piece |
+
+- Only the groups the name states get a tick. A name that states one value of a
+  group (full fat) states it; one naming two (full fat / low fat) states none.
+- Grams never compare with litres, whatever the ticks.
+- **Changing ticks** (`PATCH … {match}`): new search phrases, a fresh start (the
+  next index pass seeds, §7.4, so nothing already there alerts), and when the
+  brand or a variant changed, the judge's answers are asked again. The owner's
+  own answers stay.
+- With every default tick the judge's prompt is byte for byte the benchmarked
+  one (`identity.js judgeSystemFor`).
+- A watch without a basis (made before 2026-12-08 and not moved yet) shows the
+  size ticked and locked; `PATCH {match}` answers 409.
 
 ## 4. Where listings come from
 
@@ -94,28 +129,51 @@ site moves and duplicate flyer tiles reuse one verdict:
 3. **Other product:** the listing shares no product word with the reference
    (UNO card game vs kitchen towel, Arduino UNO board) → reject. This rung runs
    **before** the assortment hold, so junk never becomes a question.
-4. **Size:** item size differs by more than 6% → reject (80 g vs 185 g).
+4. **Size:** an item of another measure (litres against kilos) → reject. With
+   the size ticked, an item size more than 6% off → reject (80 g vs 185 g).
+   Another size with the size unticked goes on down the ladder (rung 8b).
 5. **Barcode:** shares a barcode with the reference, the anchor or an
    owner-confirmed listing → match. A barcode only ever proves; it never
    disproves.
 6. **Conflict:** a stated attribute differs: brand, bundle, fat, freshness,
    dairy, medium, oil, use (paper and wipes: kitchen, toilet, facial, table,
-   wet), flavour → reject. A listing that states two values of a group (a flyer
+   wet), flavour → reject. An unticked brand or variant group is skipped (§3.1).
+   - **A reference with no brand the engine can read** (Nature Land on Amazon,
+     "زبدة الفول السوداني من ناتشر لاند"): a listing naming a brand the lexicon
+     knows that the reference does not name, in any spelling one letter apart
+     (جودي / قودي), → reject (other brand). Dry run 2026-12-08: the judge called
+     Goody, Maggi and Rana "the same brand" as Nature Land. A reference whose
+     store names a brand the lexicon does not know (بيرين, الترادو) is left to
+     the judge: the rule would split barcode twins (6 of 1,060). A listing that states two values of a group (a flyer
    naming kitchen AND toilet rolls) is no conflict. Use words count bare only:
    "للمطبخ" (for the kitchen) describes where a product is used, not what it
    is. Measured 2026-12-08 on the 2,280 live listings: 53 tissue listings
    rejected, 45 of them already rejected by the judge, 0 matches vetoed.
 7. **Assortment:** a "/", "or", "assorted" or "selected" price of the same brand
    and type → **unsure** (never a match).
-8. **Agreement (new, deterministic):** match only when all hold:
-   - same resolved brand id;
-   - the same item size;
+8. **Same title, agreement (deterministic).** Same title: the listing's name
+   apart from its size is the reference's, at the item size of the reference
+   (or any size, size unticked), in one plain pack → match. Agreement: match
+   only when all hold:
+   - same resolved brand id (never with the brand unticked);
+   - the same item size, or any size of the same measure when unticked;
    - every attribute group the reference states is stated equally by the listing;
    - the listing's remaining words are all words of the reference, after
      dropping the brand, sizes, pack words and stop words, and folding
      synonyms (منزوع/خالي الدسم = skimmed).
 
    It ships only with 0 false matches on the benchmark.
+
+   **8b. Another size (2026-12-08):** a listing of another item size that no rung
+   above matched:
+   - **brand ticked** (the default) → reject ("other size, another title").
+     Another size counts only by a rule: the same title apart from the size,
+     agreement, a barcode, or the owner's yes. Asked about other sizes, the
+     judge said "yes" to other brands and other products (dry run 2026-12-08:
+     5 of 5 such yeses wrong);
+   - **brand unticked:** a listing naming none of the product's words → reject
+     (other product); the rest go to the judge, which decides the kind of
+     product.
 9. **Kept verdict:** the same listing key, or the same store + normalized name +
    size, was decided before → reuse it.
 10. **Judge:** `ministral-14b-2512`, two votes, batches of 20, at most 60
@@ -123,14 +181,16 @@ site moves and duplicate flyer tiles reuse one verdict:
     - two yeses → match;
     - two noes → reject;
     - anything else → **unsure**, and unsure is kept: it is never asked again.
+    - A judge "yes" on another size stands only with the brand unticked
+      (`judgeSizeOk`); with the brand ticked it is refused as other size.
 
-Rules carried from v4 unchanged: size per item is identity and pack count never
-is; an assortment is never a match; an unsure never becomes a yes by re-asking;
+Rules carried from v4: pack count is never identity; size per item is identity
+only with the size ticked (2026-12-08); an assortment is never a match; an unsure never becomes a yes by re-asking;
 a conflict rule ships only with 0 vetoes on the benchmark's true listings and
 twin pairs. The alert pool stays inside the Shopping Summary pool: the same
 `matching.js` normalization and size parsing (mirrored by `match.js` in the app).
 
-## 6. Price per item (value)
+## 6. Price per kilo, litre or piece (value)
 
 - **Quantity:** item size and pack count are read once, by one parser
   (`priceAlert/quantity.js`), from the size field and the title together.
@@ -138,16 +198,25 @@ twin pairs. The alert pool stays inside the Shopping Summary pool: the same
     all read; nested packs multiply.
   - A pack in the title that contradicts the pack in the size field →
     **refused**.
-- **Value** = `purchase price ÷ items`, scaled to the reference item size when
-  they differ within 6%. This follows the engine's rule
-  `eachPrice = unitPrice × reference/pack`, never `price/pack` on another size.
+- **Value** = `purchase price ÷ items × basis ÷ item size`: 800 g at 28.00 is
+  28.00 × 1000/800 = 35.00 a kilo; 2 × 400 g at 26.00 is 32.50 a kilo. Every
+  size is compared the same way, so no size is scaled to another. A listing of
+  another measure has no value.
+- A watch not moved yet (no basis) keeps the old rule: `purchase price ÷
+  items`, scaled to the reference item size within 6%
+  (`eachPrice = unitPrice × reference/pack`, never `price/pack` on another
+  size).
+- Carried rows (a browser check, a store that failed this round) are revalued
+  per basis from their own price, pack and item size.
 - **Refuse rather than guess:** no size, or no pack where the price shows one
   (§6.1), → no value. The listing is shown with "size not readable" and can
   never alert.
 
 ### 6.1 Plausibility guard (new)
-The baseline is the median value of this watch's matched listings, the
-reference's own value included.
+The baseline is the median value of this watch's matched listings **of the same
+item size**, the reference's own value included for its own size. Small packs
+cost more per litre (Nadec 125 ml at 10 a litre against 12 × 1 L at 4.17), so a
+1 L deal is never "too low" next to cartons of 125 ml.
 
 - **Too high:** a value more than 1.8× the baseline means a missed pack
   ("Nadec Milk 1L" at 63.99 is a 12-pack). It is refused ("price doesn't fit
@@ -203,8 +272,8 @@ Added 2026-12-08, after the owner opened alerts and found other prices:
   a new alert; the card follows it.
 
 ### 7.4 Creation never alerts on itself
-- The dialog suggests a target 10% under today's best value and refuses a target
-  at or above it.
+- The dialog suggests a target 10% under today's value (per kilo, litre or
+  piece) and refuses a target at or above it.
 - If the first index pass still finds a deal at or below the target, the
   episode is **seeded** without an alert: the card says "already at your target
   at X".
@@ -333,8 +402,10 @@ Every network call has a timeout: store search 20 s, judge 45 s.
 **Header:** "Price alerts", plus one line: "Checked every day at 7 am and 7 pm".
 
 **Alerts:** the deals still on, newest first.
-- Each row reads "{product} {value} a {unit} at {store}" (one line), then "pays
-  {price} for {pack} · target {target}", at today's price (`now`).
+- Each row reads "{product} {value} a {kilo / litre / piece} at {store}" (one
+  line), then "pays {price} for {pack} × {item size} · target {target}", at
+  today's price (`now`). The item size comes from the listing (`item`), so an
+  800 g deal on a 1 kg watch says so.
 - Status: "still on (checked {time})".
 - Actions: **Open the deal** (the listing's own link) and **Add to cart**.
 - **Hide** removes the alert from the list only. It never deletes a watch.
@@ -347,12 +418,15 @@ the value, and the buttons **Yes, it is** / **No**.
 
 **Watches:** a compact two-line card.
 - Line 1: the product name and item size.
-- Line 2: the best value and store, or "no price yet". Then the target and a
-  state chip: deal (green), close (amber), watching (grey).
+- Line 2: the best value per kilo, litre or piece and its store, or "no price
+  yet". Then the target and a state chip: deal (green), close (amber),
+  watching (grey).
 - **Open** shows:
   - the best 3 listings;
   - per-store status;
-  - the target (editable inline, per item, with the pack equivalent);
+  - the target (editable inline, per kilo, litre or piece, with the equivalent
+    for the product's own pack);
+  - the ticks (§3.1), editable;
   - **Pause / Resume**, **Check now**, **What we compare** (all listings,
     grouped, paged) and **Delete** (asks first, says the alert history goes too).
 
@@ -398,9 +472,10 @@ to v4 finds its own data untouched.
 
 | Method and path | Does |
 |---|---|
-| `GET /price-alerts?profile=` | watches + alerts + questions + unseen count; a live alert carries `now` = its listing's `{price, value, pack, inStock, checkedAt}` (`checkedAt`: the last time its source answered in full without missing it) |
-| `POST /price-alerts?profile=` | create `{listing, provider, targetEach, searchExtra}` |
-| `PATCH /price-alerts?profile=&id=` | `{targetEach?, status?, searchExtra?}` |
+| `GET /price-alerts?profile=` | watches + alerts + questions + unseen count; a live alert carries `now` = its listing's `{price, value, pack, item, inStock, checkedAt}` (`checkedAt`: the last time its source answered in full without missing it). A watch's `product` carries `basis`, `basisLabel` ("1 kg"), `match` (the ticks) and `variants` (the groups its name states); `best.item` and every event's `item` are the item size the listing sells |
+| `POST /price-alerts/preview?profile=` | `{listing, provider, query?}` → the item, `basis`, `basisLabel`, `brand`, `match` (default ticks), `variants`, `todayEach` and `suggested` per basis |
+| `POST /price-alerts?profile=` | create `{listing, provider, targetEach, searchExtra, match?}`; `targetEach` per basis |
+| `PATCH /price-alerts?profile=&id=` | `{targetEach?, status?, searchExtra?, match?}`; new ticks → new phrases, fresh start, judge answers asked again (§3.1) |
 | `DELETE /price-alerts?profile=&id=` | the watch, its listings, runs and events |
 | `GET /price-alerts/listings?profile=&id=&group=&offset=` | paged listings |
 | `POST /price-alerts/answer?profile=&id=` | `{key, answer: yes|no}` |
@@ -441,6 +516,19 @@ App: `src/priceAlerts.js` (the tab and the dialog). Every engine call is in
   - `conflicts.mjs` 0/0.
 - Replay of live data: every listing of the 5 production watches through v5
   vs the v4 verdicts and alerts. **No new false alert and no true deal lost.**
+- **Per kilo, litre or piece (2026-12-08)**, report
+  `benchmarks/price-alert-value-2026-12-08/REPORT.md`:
+  - online benchmark r7: 60/60 found; the 43 listings it now matches that the
+    old labels call "not" are all the same product in another size, matched by
+    rules (none by the judge);
+  - flyer cases as stored (f2) 0 false; as migrated (f3) 1 "false", the same
+    Tenderina tuna in 80 g on the 185 g watch, not a deal; 15/15 values exact;
+  - `conflicts.mjs`: 0 conflicts on the same product, 0 of 1,060 twin pairs;
+  - replay of the 8 live watches under the new rules: 20 new other-size
+    matches, all right, none a deal; no listing would alert on a judge yes.
+- **Migration** `migrate-2026-12-08-price-alert-value.mjs`: generated SQL,
+  rehearsed twice on node:sqlite (the second run must change nothing); run
+  only after the engine deploy, with no lease held, away from the rounds.
 - End to end on staging at 375 px, Arabic and English: create, index, alert,
   open the deal, change the target, pause, delete. With screenshots.
 

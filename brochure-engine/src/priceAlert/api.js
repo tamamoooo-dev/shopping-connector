@@ -5,8 +5,10 @@
 // Internal routes (run, index, ops) need the ingest secret.
 
 import { readObservation, BROWSER_STORES, MAX_OBSERVED } from '../watchObserve.js';
-import { buildProduct, legacyKey, VERDICT, carryKey, listingKey, agreement, conflictWith } from './identity.js';
-import { formatItem, readQuantity, sameItemSize } from './quantity.js';
+import {
+  buildProduct, legacyKey, VERDICT, carryKey, listingKey, agreement, conflictWith, normalizeMatch, queriesFor, statedVariants,
+} from './identity.js';
+import { comparableItem, formatItem, readQuantity, referenceValue } from './quantity.js';
 import { sweepWatch } from './sweep.js';
 import { runPass, runRound, CHECK_NOW_GAP_MS } from './schedule.js';
 import { validSubscription, vapidPublicKey } from './push.js';
@@ -36,6 +38,14 @@ function newId(prefix, bytes = 5) {
   return `${prefix}${[...a].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
+// The ticks as the app shows them (identity.js normalizeMatch). A watch
+// without a basis (made before 2026-12-08 and not moved yet) still compares
+// one item of its own size.
+export function matchView(product) {
+  const m = normalizeMatch(product?.match ?? null, product);
+  return { ...m, size: product?.basis ? m.size : true };
+}
+
 // The card the app draws (no listing rows: those load when a card opens).
 export function watchView(w, counts = null) {
   const s = w.state || {};
@@ -48,6 +58,9 @@ export function watchView(w, counts = null) {
       name: w.product.name, nameEn: w.product.nameEn, brand: w.product.brand, item: w.product.item,
       itemLabel: formatItem(w.product.item), pack: w.product.pack, store: w.product.store, link: w.product.link,
       image: w.product.image, price: w.product.price,
+      // What the target and every value are per: 1 kg, 1 L or 1 pc.
+      basis: w.product.basis || null, basisLabel: formatItem(w.product.basis || w.product.item),
+      match: matchView(w.product), variants: statedVariants(w.product),
     },
     targetEach: w.targetEach,
     currency: w.currency,
@@ -65,9 +78,20 @@ export function watchView(w, counts = null) {
   };
 }
 
+// The size of one item an event's listing sells, from its price, item count
+// and value per kg, litre or piece ("30 SAR for 1 kg"). null for an event
+// valued per item of the watched size (before 2026-12-08).
+const BASIS_OF_LABEL = { '1 kg': { value: 1000, unit: 'g' }, '1 L': { value: 1000, unit: 'ml' }, '1 pc': { value: 1, unit: 'pcs' } };
+export function eventItem(e) {
+  const b = BASIS_OF_LABEL[e?.itemLabel];
+  if (!b || !(e.value > 0) || !(e.price > 0) || !(e.pack > 0)) return null;
+  return { value: Math.round(((e.price / e.pack) * b.value / e.value) * 10) / 10, unit: b.unit };
+}
+
 function eventView(e) {
   return {
     id: e.id, watchId: e.watchId, kind: e.kind, value: e.value, price: e.price, pack: e.pack, itemLabel: e.itemLabel,
+    item: eventItem(e),
     targetEach: e.targetEach, currency: e.currency, store: e.store, source: e.source, name: e.name, link: e.link,
     image: e.image, key: e.listingKey, observedAt: e.observedAt, seen: e.seen, endedAt: e.endedAt,
     answeredAt: e.answeredAt, status: e.status, note: e.note,
@@ -86,6 +110,7 @@ function nowOf(row, stores = {}) {
   if (st?.state === 'ok' && st.at && !(row.missingRounds > 0)) times.push(st.at);
   return {
     price: row.price, value: row.value, pack: row.pack, inStock: row.inStock,
+    item: row.itemValue > 0 && row.itemUnit ? { value: row.itemValue, unit: row.itemUnit } : null,
     checkedAt: times.filter(Boolean).sort().pop() || null,
   };
 }
@@ -100,23 +125,34 @@ function listingView(r) {
 }
 
 // The same product twice: the same anchor, or an agreement match on brand
-// + type + item size.
+// + type + variant (and the size, for a watch per item or with the size ticked:
+// another size of a product watched by value is the same watch).
 function sameProductWatch(watches, product) {
   const anchorKey = `${product.store}|${product.listingId}`;
   const as = { name: product.name, nameEn: product.nameEn, brand: product.brand?.ar || product.brand?.en };
   return watches.find((w) => `${w.product.store}|${w.product.listingId}` === anchorKey
-    || (sameItemSize(w.product.item, product.item) === true && !conflictWith(as, w.product)
+    || (comparableItem(product.item, w.product) === true && !conflictWith(as, w.product)
       && agreement({ ...as, size: formatItem(product.item) }, w.product, readQuantity({ size: formatItem(product.item) })))) || null;
 }
 
 function productFrom(b) {
   const listing = b.listing;
-  return buildProduct({ listing, provider: b.provider || listing.provider || listing.store || null, typed: b.query || null, extra: b.searchExtra || null });
+  return buildProduct({
+    listing, provider: b.provider || listing.provider || listing.store || null, typed: b.query || null,
+    extra: b.searchExtra || null, match: b.match && typeof b.match === 'object' ? b.match : null,
+  });
 }
 
-// Today's value of the picked listing, from its own price (the dialog's "best now").
-function pickedValue(product) {
-  return product.price > 0 && product.pack ? round4(product.price / product.pack) : null;
+// A new target or new ticks are a new question: the next index pass seeds
+// instead of alerting on what is already there.
+function freshStart(w, nowIso) {
+  return {
+    seedPending: true,
+    stateJson: JSON.stringify({ ...w.state, inDeal: false, isClose: false, deal: null, lastAlert: null, episode: (w.state?.episode || 0) + 1 }),
+    indexState: 'due',
+    indexDueAt: nowIso,
+    indexPasses: 0,
+  };
 }
 
 export async function handlePriceAlerts(request, url, ctx, env, json) {
@@ -171,6 +207,7 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
       watches: watches.map((w) => ({
         id: w.id, label: w.product.name, name: w.product.name, nameEn: w.product.nameEn,
         brand: w.product.brand?.en || w.product.brand?.ar || null, item: w.product.item, targetValue: w.targetEach,
+        basis: w.product.basis || null,
         queries: (w.product.queries || []).slice(0, 4),
       })),
     });
@@ -221,6 +258,12 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
     await Promise.all(alerts.filter((a) => !a.endedAt && a.key).slice(0, 20).map(async (a) => {
       a.now = nowOf(await store.getListing(a.watchId, a.key), storesOf.get(a.watchId));
     }));
+    // A question's listing may have two pack readings: its item size is read
+    // from the listing, not worked out from one reading.
+    await Promise.all(questions.filter((q) => q.key).slice(0, 20).map(async (q) => {
+      const row = await store.getListing(q.watchId, q.key);
+      q.item = row?.itemValue > 0 && row.itemUnit ? { value: row.itemValue, unit: row.itemUnit } : q.item;
+    }));
     return json({
       watches: watches.map((w) => watchView(w)),
       alerts,
@@ -233,16 +276,20 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
     });
   }
 
-  // What the dialog shows before a target is chosen: the item size the price
-  // is compared on, the pack, today's price per item, a suggested target.
+  // What the dialog shows before a target is chosen: the item size, what the
+  // price is compared per (1 kg, 1 L, 1 pc), today's price per that, a
+  // suggested target, and the ticks (the brand, the variants the name states,
+  // the size) with their defaults.
   if (path === '/price-alerts/preview' && method === 'POST') {
     const b = await body(request);
     if (!b?.listing || typeof b.listing !== 'object') return json({ error: 'listing is required.' }, 400);
     const product = productFrom(b);
-    const today = product.item ? pickedValue(product) : null;
+    const today = product.item ? referenceValue(product) : null;
     const same = product.item ? sameProductWatch(await store.listWatches(profile), product) : null;
     return json({
       name: product.name, nameEn: product.nameEn, item: product.item, itemLabel: formatItem(product.item),
+      basis: product.basis, basisLabel: formatItem(product.basis || product.item),
+      brand: product.brand, match: matchView(product), variants: statedVariants(product),
       pack: product.pack, price: product.price, todayEach: today,
       suggested: today != null ? round2(today * TARGET_BELOW_BEST) : null, existing: same?.id || null,
     });
@@ -256,8 +303,8 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
       return json({ error: 'The listing needs a name and a price.' }, 400);
     }
     const product = productFrom(b);
-    if (!product.item) return json({ error: "This product's size could not be read, so prices per item cannot be compared." }, 422);
-    const today = pickedValue(product);
+    if (!product.item) return json({ error: "This product's size could not be read, so its price per kg, litre or piece cannot be compared." }, 422);
+    const today = referenceValue(product);
     const targetEach = Number(b.targetEach);
     if (!(targetEach > 0)) return json({ error: 'targetEach must be a positive number.' }, 400);
     if (today != null && targetEach >= today - 0.005) {
@@ -280,16 +327,31 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
     if (!w) return json({ error: 'Watch not found.' }, 404);
     const b = (await body(request)) || {};
     const fields = {};
+    const nowIso = new Date().toISOString();
     if (b.targetEach != null) {
       const t = Number(b.targetEach);
       if (!(t > 0)) return json({ error: 'targetEach must be a positive number.' }, 400);
       fields.targetEach = round4(t);
       // A new target is a new question: the next sweep seeds instead of alerting
       // on what is already there, and the card shows "already at your target".
-      fields.seedPending = true;
-      fields.stateJson = JSON.stringify({ ...w.state, inDeal: false, isClose: false, deal: null, lastAlert: null, episode: (w.state?.episode || 0) + 1 });
-      fields.indexState = 'due';
-      fields.indexDueAt = new Date().toISOString();
+      Object.assign(fields, freshStart(w, nowIso));
+    }
+    // New ticks (brand, variants, size): new search words, the judge's answers
+    // asked again (an answer given for "Nadec only" says nothing about "any
+    // brand"), and a fresh start as for a new target. The owner's own answers stay.
+    let rejudge = false;
+    if (b.match != null) {
+      if (typeof b.match !== 'object') return json({ error: 'match must be an object.' }, 400);
+      if (!w.product.basis) return json({ error: 'This watch compares one size only; it can change after it is updated.' }, 409);
+      const product = { ...w.product, match: normalizeMatch(b.match, w.product) };
+      const was = matchView(w.product);
+      const next = matchView(product);
+      if (JSON.stringify(was) !== JSON.stringify(next)) {
+        product.queries = queriesFor(product, { extra: w.searchExtra });
+        fields.productJson = JSON.stringify(product);
+        Object.assign(fields, freshStart(w, nowIso));
+        rejudge = was.brand !== next.brand || [...was.open].sort().join() !== [...next.open].sort().join();
+      }
     }
     if (b.status != null) {
       if (!['active', 'paused'].includes(b.status)) return json({ error: 'status must be active or paused.' }, 400);
@@ -303,6 +365,7 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
       fields.indexDueAt = new Date().toISOString();
     }
     const updated = await store.updateWatch(w.id, fields);
+    if (rejudge) await store.resetJudged(w.id);
     return json({ watch: watchView(updated) });
   }
 

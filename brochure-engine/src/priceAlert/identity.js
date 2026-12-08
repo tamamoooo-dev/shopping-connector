@@ -16,7 +16,7 @@ import { resolveBrand } from '../lexicon/brands.js';
 import { listingIdentityCandidate } from '../identity/listingCandidate.js';
 import { SHOPPING_CATEGORIES, normalizeShoppingText } from '../lexicon/shopping.js';
 import {
-  formatItem, listingText, readPackPhrase, readQuantity, sameItemSize, sizeText, valueOf,
+  basisOf, comparableItem, formatItem, listingText, readPackPhrase, readQuantity, sameItemSize, sizeText, valueOf,
 } from './quantity.js';
 
 export const PRICE_ALERT_VERSION = 'price-alert-v5';
@@ -176,7 +176,38 @@ function englishNoun(name) {
   return null;
 }
 
-export function referenceQueries({ name, nameEn, brand, extra, typed } = {}) {
+// The name without what the ticks let go, in its own spelling: the brand's
+// words (any brand will do) and the phrases of the variants that do not
+// matter. A store's search then finds the other brands and variants too.
+function nameFor(text, product, match) {
+  if (!text) return text;
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const drop = new Array(words.length).fill(false);
+  if (!match.brand && product?.brand) {
+    const own = brandTokens(product);
+    words.forEach((w, i) => {
+      const tokens = [...coreTokens(w)];
+      if (tokens.length && tokens.every((t) => own.has(t))) drop[i] = true;
+      else if (product.brand.id && tokens.length && resolveBrand(w).brand_id === product.brand.id) drop[i] = true;
+    });
+  }
+  const folded = words.map((w) => foldPhrase(w).trim());
+  for (const [group, values] of FOLDED_GROUPS) {
+    if (!match.open.has(group)) continue;
+    for (const [, phrases] of values) {
+      for (const p of phrases) {
+        const parts = p.trim().split(' ');
+        for (let i = 0; i + parts.length <= folded.length; i += 1) {
+          if (parts.every((x, k) => folded[i + k] === x)) for (let k = 0; k < parts.length; k += 1) drop[i + k] = true;
+        }
+      }
+    }
+  }
+  return words.filter((_, i) => !drop[i]).join(' ');
+}
+
+// `product` + `match` (matchOf): search words for the ticks as set.
+export function referenceQueries({ name, nameEn, brand, extra, typed, product = null, match = null } = {}) {
   const out = [];
   const add = (q) => {
     const text = String(q || '').replace(/\s+/g, ' ').trim();
@@ -185,12 +216,19 @@ export function referenceQueries({ name, nameEn, brand, extra, typed } = {}) {
     if (!key || out.some((existing) => normalizeText(existing) === key)) return;
     out.push(text);
   };
+  const ticks = match && product && (match.brand === false || match.open?.size) ? match : null;
+  const own = (text) => (ticks ? nameFor(text, product, ticks) : text);
   add(extra);
-  add(shortQuery(name));
+  add(shortQuery(own(name)));
   const typedShort = shortQuery(typed);
-  if (typedShort.split(' ').length >= 2) add(typedShort);
-  add(shortQuery(nameEn));
-  if (brand?.ar || brand?.en) {
+  if (typedShort.split(' ').length >= 2 && !ticks) add(typedShort);
+  add(shortQuery(own(nameEn)));
+  if (ticks && ticks.brand === false) {
+    // Any brand: the kind of product, in either language.
+    add(shortQuery(own(name), 3));
+    const noun = englishNoun(name);
+    if (noun) add(noun);
+  } else if (brand?.ar || brand?.en) {
     const arabic = ARABIC.test(name || '');
     const brandWord = arabic ? brand.ar || brand.en : brand.en || brand.ar;
     const family = listingIdentityCandidate({ name: name || nameEn || '' })?.family;
@@ -202,8 +240,17 @@ export function referenceQueries({ name, nameEn, brand, extra, typed } = {}) {
   return out.slice(0, MAX_QUERIES);
 }
 
-// The product a watch is about, from the listing the owner picked.
-export function buildProduct({ listing = {}, provider = null, label = null, typed = null, extra = null } = {}) {
+// The search words of a product as its ticks stand (a watch whose ticks
+// change searches again with these).
+export function queriesFor(product, { extra = null, typed = product?.typed ?? null } = {}) {
+  return referenceQueries({
+    name: product.name, nameEn: product.nameEn, brand: product.brand, extra, typed, product, match: matchOf(product),
+  });
+}
+
+// The product a watch is about, from the listing the owner picked, and the
+// owner's ticks (`match`, normalizeMatch). Compared per kg, litre or piece.
+export function buildProduct({ listing = {}, provider = null, label = null, typed = null, extra = null, match = null } = {}) {
   const source = { ...listing };
   if (source.fullName) source.name = source.fullName;
   if (source.fullNameEn) source.nameEn = source.fullNameEn;
@@ -215,7 +262,7 @@ export function buildProduct({ listing = {}, provider = null, label = null, type
     ar: brand.display_ar || (ARABIC.test(brand.observed_brand || '') ? brand.observed_brand : null),
     en: brand.display_en || (LATIN.test(brand.observed_brand || '') ? brand.observed_brand : null),
   } : null;
-  return {
+  const product = {
     v: PRICE_ALERT_VERSION,
     name: String(source.name || '').slice(0, 200),
     nameEn: source.nameEn ? String(source.nameEn).slice(0, 200) : null,
@@ -224,13 +271,17 @@ export function buildProduct({ listing = {}, provider = null, label = null, type
     source: source.source || 'online',
     listingId: source.id != null ? String(source.id) : null,
     item: q.each,
+    basis: basisOf(q.each),
     pack: q.pack || 1,
     price: Number.isFinite(Number(source.price)) ? Number(source.price) : null,
     link: source.link || null,
     image: source.image || null,
     barcodes: barcodesOf(source).slice(0, 6),
-    queries: referenceQueries({ name: source.name, nameEn: source.nameEn, brand: b, extra, typed }),
+    typed: typed ? String(typed).slice(0, 80) : null,
   };
+  product.match = normalizeMatch(match, product);
+  product.queries = queriesFor(product, { extra, typed });
+  return product;
 }
 
 // --- verification helpers (v4) ----------------------------------------------------
@@ -320,6 +371,46 @@ function statedValues(folded, values) {
   return values.filter(([, phrases]) => phrases.some((p) => folded.includes(p))).map(([value]) => value);
 }
 
+// --- what must match: the owner's ticks (2026-12-08) ---------------------------------
+// "the default is the value + the brand … full fat .. sub categories .. it
+// should look for it then a tick if it does not matter .. the the size .. the
+// value should be our priority". A watch compares the price per kg, litre or
+// piece (quantity.js basisOf). By default the brand and every variant its name
+// states must match, and the size need not; each is a tick the owner may turn.
+// `product.match` = { brand, size, open: [group, …] }: `open` lists the
+// variant groups that do not matter. A watch without `match`: all must match.
+
+// The groups a tick may open: variants of one product. The kind of product
+// (milk / laban / yogurt; kitchen / toilet paper) always matters.
+export const VARIANT_GROUPS = Object.freeze(['fat', 'freshness', 'medium', 'oil']);
+
+// The variants the product's own name states: [{ group, value }].
+export function statedVariants(product) {
+  const refText = foldPhrase([product?.name, product?.nameEn].filter(Boolean).join(' · '));
+  const out = [];
+  for (const [group, values] of FOLDED_GROUPS) {
+    if (!VARIANT_GROUPS.includes(group)) continue;
+    const stated = statedValues(refText, values);
+    if (stated.length === 1) out.push({ group, value: stated[0] });
+  }
+  return out;
+}
+
+// The ticks, made whole: a group opens only when the name states it. The
+// brand tick holds for a product whose brand is not known too (the judge
+// reads the brand from the titles then).
+export function normalizeMatch(raw, product) {
+  const groups = new Set(statedVariants(product).map((v) => v.group));
+  const open = Array.isArray(raw?.open) ? [...new Set(raw.open.filter((g) => groups.has(g)))] : [];
+  return { brand: raw?.brand !== false, size: raw?.size === true, open };
+}
+
+// What the rules ask: { brand, open: Set }.
+export function matchOf(product) {
+  const m = product?.match;
+  return { brand: m ? m.brand !== false : true, open: new Set(Array.isArray(m?.open) ? m.open : []) };
+}
+
 const FLAVOURS = Object.freeze({
   lemon: ['ليمون', 'lemon'], lime: ['لايم', 'lime'], pepper: ['فلفل', 'pepper'],
   chili: ['حار', 'شطه', 'هالبينو', 'chili', 'chilli', 'spicy', 'jalapeno', 'hot'],
@@ -368,6 +459,7 @@ function listingBrand(listing) {
 // names no brand, the owner could only guess, as the judge did (2026-12-07,
 // "same brand, kitchen wipes" for an Amazon title that names none).
 export function namesBrand(listing, product) {
+  if (!matchOf(product).brand) return true; // any brand will do
   const tokens = brandTokens(product);
   if (!product.brand?.id && !tokens.size) return true;
   const own = listingBrand(listing);
@@ -381,7 +473,8 @@ export function namesBrand(listing, product) {
 export function conflictWith(listing, product) {
   const refText = foldPhrase([product.name, product.nameEn].filter(Boolean).join(' · '));
   const text = foldPhrase(listingText(listing));
-  if (product.brand?.id) {
+  const match = matchOf(product);
+  if (match.brand && product.brand?.id) {
     const brand = listingBrand(listing);
     if (brand && brand.brand_id !== product.brand.id) {
       const refNamed = [product.brand.ar, product.brand.en].filter(Boolean).some((n) => text.includes(foldPhrase(n)));
@@ -391,6 +484,25 @@ export function conflictWith(listing, product) {
         return { code: REASON.OTHER_BRAND, detail: `${brand.canonical_brand} ≠ ${product.brand.en || product.brand.ar}` };
       }
     }
+  } else if (match.brand && !product.brand) {
+    // A reference naming no brand the engine can read (Nature Land on Amazon,
+    // "زبدة الفول السوداني من ناتشر لاند"): a listing naming a brand the
+    // lexicon knows that the reference does not name, in any spelling one
+    // letter apart (جودي / قودي), is another brand. Dry run 2026-12-08: the
+    // judge called Goody, Maggi and Rana "same brand" for Nature Land
+    // references. A reference whose store names a brand the lexicon does not
+    // know ("بيرين" for Berain, "الترادو" for Garnier) is left to the judge:
+    // that would split barcode twins (6 of 1,060).
+    const brand = listingBrand(listing);
+    if (brand?.brand_id) {
+      const names = [brand.display_ar, brand.display_en, brand.canonical_brand].filter(Boolean);
+      const refTokens = [...coreTokens([product.name, product.nameEn].filter(Boolean).join(' '))];
+      const named = names.some((n) => refText.includes(foldPhrase(n)))
+        || names.some((n) => [...coreTokens(n)].some((t) => t.length >= 3 && refTokens.some((r) => near(t, r))));
+      if (!named) {
+        return { code: REASON.OTHER_BRAND, detail: `${brand.canonical_brand} ≠ ${product.brand?.en || product.brand?.ar || 'the watched brand'}` };
+      }
+    }
   }
   const bundled = [listing.name, listing.nameEn, listing.fullName, listing.fullNameEn].some((field) => {
     const parts = typeof field === 'string' ? field.split(/\s[&+]\s/) : [];
@@ -398,6 +510,7 @@ export function conflictWith(listing, product) {
   });
   if (bundled) return { code: REASON.BUNDLE, detail: 'a bundle with another product' };
   for (const [group, values] of FOLDED_GROUPS) {
+    if (match.open.has(group)) continue;
     const ref = statedValues(refText, values);
     const own = statedValues(text, values);
     if (ref.length === 1 && own.length === 1 && ref[0] !== own[0]) {
@@ -471,6 +584,29 @@ function near(a, b) {
   return edits + (x.length - i) + (y.length - j) <= 1;
 }
 
+// Another size of the watched product still says what the product is: one
+// of its words (not a brand's, not a pack word) in a script both titles
+// speak. For a watch on any brand, whose other sizes go to the judge: it
+// keeps out other products in other sizes (Puck triangles for Puck
+// mozzarella, Goody vine leaves for Goody tuna), on which the judge split in
+// the dry run of 2026-12-08. true | false | null (no script in common).
+export function sharesProductWord(listing, product) {
+  const brands = brandTokens(product);
+  const b = listingBrand(listing);
+  for (const n of [b?.display_ar, b?.display_en, listing.brand]) for (const t of coreTokens(n)) brands.add(t);
+  const own = productTokens(listingText(listing), brands);
+  const ref = productTokens([product.name, product.nameEn].filter(Boolean).join(' · '), brands);
+  let common = false;
+  for (const script of ['ar', 'la']) {
+    const mine = [...own].filter((t) => scriptOf(t) === script);
+    const theirs = [...ref].filter((t) => scriptOf(t) === script);
+    if (!mine.length || !theirs.length) continue;
+    common = true;
+    if (mine.some((t) => theirs.some((r) => near(t, r)))) return true;
+  }
+  return common ? false : null;
+}
+
 export function otherProduct(listing, product) {
   const brands = brandTokens(product);
   const b = listingBrand(listing);
@@ -492,15 +628,19 @@ export function otherProduct(listing, product) {
 // --- rung 8: agreement ----------------------------------------------------------------
 
 export function agreement(listing, product, quantity = readQuantity(listing)) {
-  if (!product.brand?.id) return false;
+  // Agreement is the same brand saying the same thing: a watch on any brand
+  // leaves every listing to the judge.
+  const match = matchOf(product);
+  if (!product.brand?.id || !match.brand) return false;
   const brand = listingBrand(listing);
   if (!brand || brand.brand_id !== product.brand.id) return false;
-  if (sameItemSize(quantity.each, product.item) !== true || quantity.packs.length !== 1) return false;
+  if (comparableItem(quantity.each, product) !== true || quantity.packs.length !== 1) return false;
   const phrase = readPackPhrase(`${listingText(listing)} ${sizeText(listing)}`);
   if (quantity.pack === 1 && phrase && !phrase.strong) return false;
   const refText = foldPhrase([product.name, product.nameEn].filter(Boolean).join(' · '));
   const text = foldPhrase(listingText(listing));
-  for (const [, values] of FOLDED_GROUPS) {
+  for (const [group, values] of FOLDED_GROUPS) {
+    if (match.open.has(group)) continue;
     const a = statedValues(refText, values).sort().join('|');
     const b = statedValues(text, values).sort().join('|');
     if (a !== b) return false;
@@ -548,7 +688,9 @@ export function ruleVerdict(entry, product, { kept = null, barcodes = null } = {
   if (owner) return { ...decided(owner.verdict, 'owner', owner.verdict === VERDICT.MATCH ? REASON.OWNER_YES : REASON.OWNER_NO), carried: carriedOf(owner) };
   if (isAnchor(listing, product, store)) return decided(VERDICT.MATCH, 'anchor', REASON.ANCHOR);
   const q = readQuantity(listing);
-  if (sameItemSize(q.each, product.item) === false) {
+  // A size of another kind (grams against litres) or, with the size ticked,
+  // another size is refused here; other sizes are settled below the title rules.
+  if (comparableItem(q.each, product) === false) {
     return decided(VERDICT.REJECT, 'rules', REASON.OTHER_SIZE, `${formatItem(q.each)} ≠ ${formatItem(product.item)}`);
   }
   if (sharesBarcode(listing, barcodes?.match)) return decided(VERDICT.MATCH, 'barcode', REASON.BARCODE);
@@ -563,11 +705,26 @@ export function ruleVerdict(entry, product, { kept = null, barcodes = null } = {
     const candKeys = [listing.name, listing.nameEn, listing.fullName, listing.fullNameEn].filter(Boolean).map(sizeFree);
     const phrase = readPackPhrase(`${listingText(listing)} ${sizeText(listing)}`);
     const packOpen = q.pack === 1 && phrase && !phrase.strong;
-    const sameSize = sameItemSize(q.each, product.item) === true;
+    const sameSize = comparableItem(q.each, product) === true;
     if (sameSize && !packOpen && q.packs.length === 1 && candKeys.some((k) => k && refKeys.includes(k))) {
       return decided(VERDICT.MATCH, 'rules', REASON.SAME_TITLE);
     }
     if (agreement(listing, product, q)) return decided(VERDICT.MATCH, 'agree', REASON.AGREEMENT);
+  }
+  // Another size, compared by its value per kg, litre or piece (2026-12-08).
+  // With the brand ticked only the rules above (the same title apart from the
+  // size, the same brand saying the same thing), a barcode or the owner may
+  // call it the watched product: asked about other sizes, the judge called
+  // other brands and other products "the same" (dry run 2026-12-08: almost
+  // every such yes was wrong). With any brand the judge decides the kind of
+  // product, once the listing names a word of it.
+  if (sameItemSize(q.each, product.item) === false) {
+    if (matchOf(product).brand) {
+      return decided(VERDICT.REJECT, 'rules', REASON.OTHER_SIZE, `${formatItem(q.each)} ≠ ${formatItem(product.item)}, another title`);
+    }
+    if (sharesProductWord(listing, product) === false) {
+      return decided(VERDICT.REJECT, 'rules', REASON.OTHER_PRODUCT, `another size (${formatItem(q.each)}) naming none of the product's words`);
+    }
   }
   const prior = kept?.byKey?.get(key) || kept?.byCarry?.get(carryKey(store, listing));
   if (prior && [VERDICT.MATCH, VERDICT.REJECT, VERDICT.UNSURE].includes(prior.verdict) && prior.verdictBy === 'judge') {
@@ -604,6 +761,47 @@ const JUDGE_SYSTEM = [
   'Reply with compact JSON on one line, nothing else: {"results":[{"i":<n>,"same":"yes"|"no"|"unsure","items":<n|null>,"itemSize":"<text|null>","why":"<at most 6 words>"}]}',
 ].join('\n');
 
+// The judge's instructions for a watch's ticks. All on (the default): the
+// prompt above, word for word (the benchmark's). Any brand, or a variant
+// that does not matter: those rules and the examples that rest on them give
+// way to a line saying so.
+const VARIANT_WORDS = Object.freeze({
+  fat: 'full fat / low fat / skimmed',
+  freshness: 'fresh / long-life',
+  medium: 'in oil / in water or brine',
+  oil: 'sunflower / olive / corn / soy oil',
+});
+const LINE_RULE = JUDGE_SYSTEM.split('\n').find((l) => l.startsWith('- Line:'));
+const BRAND_RULE = JUDGE_SYSTEM.split('\n').find((l) => l.startsWith('- Brand:'));
+const VARIANT_RULE = JUDGE_SYSTEM.split('\n').find((l) => l.startsWith('- Variant:'));
+const ASK_LINE = JUDGE_SYSTEM.split('\n').find((l) => l.startsWith('For each candidate answer:'));
+
+export function judgeSystemFor(product) {
+  const match = matchOf(product);
+  const open = VARIANT_GROUPS.filter((g) => match.open.has(g));
+  if (match.brand && !open.length) return JUDGE_SYSTEM;
+  const lines = [];
+  for (const line of JUDGE_SYSTEM.split('\n')) {
+    if (!match.brand && line === ASK_LINE) {
+      lines.push('For each candidate answer: is it the same kind of product as the reference — same type, same variant? This shopper compares EVERY brand.');
+    } else if (!match.brand && line === BRAND_RULE) {
+      lines.push('- Brand: any brand is fine, a store brand too. Never answer "no" or "unsure" because of the brand or the product line.');
+    } else if (!match.brand && line === LINE_RULE) {
+      continue;
+    } else if (!match.brand && /→ (no \(another (brand|line)\)|unsure \(no line named\))$/.test(line)) {
+      continue;
+    } else if (open.length && line === VARIANT_RULE) {
+      lines.push(line);
+      lines.push(`- Not checked for this shopper (never a reason for "no" or "unsure"): ${open.map((g) => VARIANT_WORDS[g]).join('; ')}.`);
+    } else if (open.includes('fat') && /→ no \((low fat|skimmed|full fat)\)$/.test(line)) {
+      continue;
+    } else {
+      lines.push(line);
+    }
+  }
+  return lines.join('\n');
+}
+
 function describeListing(listing) {
   const name = listing.fullName || listing.name;
   const nameEn = listing.fullNameEn || listing.nameEn;
@@ -630,10 +828,12 @@ export function withoutPackCount(title) {
 }
 
 export function buildJudgeRequest(product, candidates, { model = JUDGE_MODEL } = {}) {
+  const anyBrand = !matchOf(product).brand;
   const ref = [
     `Reference product: ${withoutPackCount(product.name).slice(0, 220)}`,
     product.nameEn ? `English title: ${withoutPackCount(product.nameEn).slice(0, 160)}` : null,
-    product.brand ? `Brand: ${[product.brand.en, product.brand.ar].filter(Boolean).join(' / ')}` : null,
+    product.brand && !anyBrand ? `Brand: ${[product.brand.en, product.brand.ar].filter(Boolean).join(' / ')}` : null,
+    anyBrand ? 'Brand: any' : null,
     `Size per item: ${formatItem(product.item) || 'not stated'}`,
   ].filter(Boolean).join('\n');
   const list = candidates.map((c, index) => `${index + 1}. [${c.store}] ${describeListing(c.listing)}`).join('\n');
@@ -643,7 +843,7 @@ export function buildJudgeRequest(product, candidates, { model = JUDGE_MODEL } =
     response_format: { type: 'json_object' },
     max_tokens: 120 + candidates.length * 80,
     messages: [
-      { role: 'system', content: JUDGE_SYSTEM },
+      { role: 'system', content: judgeSystemFor(product) },
       { role: 'user', content: `${ref}\n\nCandidates:\n${list}` },
     ],
   };
@@ -705,6 +905,14 @@ export function combineVotes(a, b) {
   return a.same === 'no' ? a : b;
 }
 
+// Whether a judge's yes holds for an item of this size: the watched size,
+// unless the brand does not matter (then any size of the same measure,
+// compared per kg, litre or piece), or the size is ticked (the watched size).
+export function judgeSizeOk(item, product) {
+  if (product?.basis && !matchOf(product).brand) return comparableItem(item, product) !== false;
+  return sameItemSize(item, product?.item) !== false;
+}
+
 // The combined answer, held to the rules: an assortment is never a match; a
 // size the listing or the judge states that contradicts the watched one rejects.
 export function judgedVerdict(listing, product, answer, { assortment = null } = {}) {
@@ -719,7 +927,7 @@ export function judgedVerdict(listing, product, answer, { assortment = null } = 
   }
   const q = readQuantity(listing, { aiItems: answer.items });
   const item = q.each || answer.item;
-  if (sameItemSize(item, product.item) === false) {
+  if (!judgeSizeOk(item, product)) {
     return { verdict: VERDICT.REJECT, by: 'judge', reason: REASON.OTHER_SIZE, detail: `${formatItem(item)} ≠ ${formatItem(product.item)}` };
   }
   return { verdict: VERDICT.MATCH, by: 'judge', reason: REASON.JUDGE_YES, detail: answer.why || null, aiItems: answer.items, aiItem: answer.item };

@@ -9,7 +9,7 @@
 //   questions an unsure listing that WOULD be a deal is asked about, once.
 
 import { normalizeText } from '../matching.js';
-import { plausibility } from './quantity.js';
+import { plausibility, sameItemSize } from './quantity.js';
 import { VERDICT, namesBrand } from './identity.js';
 
 export const EPS = 0.005;          // half a halala: 4.1667 at a 4.1667 target is a hit
@@ -36,14 +36,23 @@ export function fnv(text) {
 // 2026-12-08: target 1.25, median 2.63, so every deal was "too low"); one
 // under a quarter of it is never the product at a real price, whatever the
 // peers say, even with too few of them for the median.
-export function plausibilityOf(rows, { baseline = null, target = null } = {}) {
-  const peers = rows.filter((r) => r.verdict === VERDICT.MATCH && Number.isFinite(r.value)).map((r) => r.value);
-  if (Number.isFinite(baseline)) peers.push(baseline);
+// A value per kg, litre or piece differs by size (a 125 ml carton costs more a
+// litre than a 1 L one, 2026-12-08), so a row is held to the matched rows of
+// its own item size; `item` is the size the baseline is of. A row or peer
+// whose size is not known is held to all.
+export function plausibilityOf(rows, { baseline = null, target = null, item = null } = {}) {
+  const itemOf = (r) => (r.itemValue > 0 && r.itemUnit ? { value: r.itemValue, unit: r.itemUnit } : null);
+  const matched = rows.filter((r) => r.verdict === VERDICT.MATCH && Number.isFinite(r.value));
+  const peersOf = (own) => {
+    const peers = matched.filter((m) => sameItemSize(itemOf(m), own) !== false).map((m) => m.value);
+    if (Number.isFinite(baseline) && sameItemSize(item, own) !== false) peers.push(baseline);
+    return peers;
+  };
   const line = Number.isFinite(target) && target > 0 ? target : null;
   const out = new Map();
   for (const r of rows) {
     if (!Number.isFinite(r.value)) { out.set(r.key, null); continue; }
-    let p = plausibility(r.value, peers);
+    let p = plausibility(r.value, peersOf(itemOf(r)));
     if (line != null && r.value > 0 && r.value < line * FAR_BELOW) p = 'low';
     else if (line != null && p === 'low' && r.value >= line * NEAR_TARGET - EPS) p = 'ok';
     out.set(r.key, p);

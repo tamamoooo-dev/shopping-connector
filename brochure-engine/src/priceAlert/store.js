@@ -239,6 +239,12 @@ export function createD1PriceAlertStore(db) {
     async getListing(watchId, key) {
       return listingOut(await first('SELECT * FROM price_alert_listings WHERE watch_id = ? AND listing_key = ?', watchId, key));
     },
+    // The judge's answers, asked again (the watch's ticks changed). The
+    // owner's answers and the rules' are kept: rules run every sweep anyway.
+    async resetJudged(watchId) {
+      await run(`UPDATE price_alert_listings SET verdict = 'waiting', verdict_by = NULL, reason = 'judge_waiting',
+          reason_text = NULL WHERE watch_id = ? AND verdict_by = 'judge'`, watchId);
+    },
     async forgetListings(watchId, beforeIso) {
       await run(`DELETE FROM price_alert_listings WHERE watch_id = ? AND last_seen_at < ?
           AND COALESCE(verdict_by, '') <> 'owner'`, watchId, beforeIso);
@@ -484,6 +490,11 @@ export function createMemoryPriceAlertStore() {
       }
     },
     async getListing(watchId, key) { return clone(lw(watchId).get(key)) || null; },
+    async resetJudged(watchId) {
+      for (const r of lw(watchId).values()) {
+        if (r.verdictBy === 'judge') Object.assign(r, { verdict: 'waiting', verdictBy: null, reason: 'judge_waiting', reasonText: null });
+      }
+    },
     async forgetListings(watchId, beforeIso) {
       const m = lw(watchId);
       for (const [k, r] of m) if (r.lastSeenAt && r.lastSeenAt < beforeIso && r.verdictBy !== 'owner') m.delete(k);

@@ -1,5 +1,8 @@
 // Labelled FLYER cases through Price Alert v5 (PRICE-ALERT.md §15).
 //   TAG=f1 node flyers.mjs   → flyers_v5_f1.json and a score line
+//   VALUE=1 TAG=f3 node flyers.mjs → each reference as the 2026-12-08 migration
+//     leaves it: compared per kg, litre or piece, default ticks (brand and the
+//     stated variants), target and wanted prices converted by the same factor.
 // Each watch gets all its flyer offers in one 'flyers' sweep (D1 only, as in
 // production, so the plausibility guard has its peers), the live ministral-14b
 // judge with two votes, and sweeps repeat until nothing waits for the judge.
@@ -13,6 +16,10 @@ const { buildJudgeRequest, parseJudgeReply, JUDGE_MODEL, VERDICT } = await impor
 const { sweepWatch } = await import(E + 'sweep.js');
 const { createMemoryPriceAlertStore } = await import(E + 'store.js');
 const { plausibilityOf, eligible, EPS } = await import(E + 'decide.js');
+const { normalizeMatch } = await import(E + 'identity.js');
+const { basisOf } = await import(E + 'quantity.js');
+const VALUE = process.env.VALUE === '1';
+const round4 = (n) => Math.round(n * 10000) / 10000;
 
 const tag = process.env.TAG || 'f1';
 const { refs, cases } = JSON.parse(readFileSync(new URL('flyer-cases.json', import.meta.url), 'utf8'));
@@ -29,7 +36,12 @@ const row = (x, i) => ({
 });
 
 const results = [];
-for (const [refKey, product] of Object.entries(refs)) {
+for (const [refKey, stored] of Object.entries(refs)) {
+  const basis = VALUE ? basisOf(stored.item) : null;
+  const factor = basis ? basis.value / stored.item.value : 1;
+  const product = basis
+    ? { ...stored, basis, match: normalizeMatch(null, stored), targetValue: round4(Number(stored.targetValue) * factor) }
+    : stored;
   const mine = cases.map((x, i) => ({ ...x, i })).filter((x) => x.ref === refKey);
   if (!mine.length) continue;
   const store = createMemoryPriceAlertStore();
@@ -56,7 +68,7 @@ for (const [refKey, product] of Object.entries(refs)) {
     const target = Number(product.targetValue);
     const alertable = Boolean(r && eligible(r, plausible.get(r.key)) && r.value <= target + EPS);
     results.push({
-      ref: refKey, store: x.store, name: x.name, size: x.size, price: x.price, label: x.label, each: x.each ?? null, noAlert: Boolean(x.noAlert),
+      ref: refKey, store: x.store, name: x.name, size: x.size, price: x.price, label: x.label, each: x.each != null ? round4(x.each * factor) : null, noAlert: Boolean(x.noAlert),
       verdict: r?.verdict ?? 'not seen', reason: r?.reason ?? null, value: r?.value ?? null, values: r?.values || [],
       valueNote: r?.valueNote || null, plausible: r ? plausible.get(r.key) || null : null, alertable,
     });

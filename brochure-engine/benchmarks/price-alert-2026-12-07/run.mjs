@@ -11,6 +11,7 @@ const E = new URL('../../src/priceAlert/', import.meta.url).href;
 const { buildProduct, buildJudgeRequest, parseJudgeReply, JUDGE_MODEL } = await import(E + 'identity.js');
 const { sweepWatch } = await import(E + 'sweep.js');
 const { createMemoryPriceAlertStore } = await import(E + 'store.js');
+const { referenceValue } = await import(E + 'quantity.js');
 const tag = process.env.TAG || 'v1';
 const data = JSON.parse(readFileSync(new URL('../value-watch-judge-2026-11-03/candidates.json', import.meta.url), 'utf8'));
 const out = {};
@@ -40,7 +41,8 @@ for (const d of data) {
   };
   const store = createMemoryPriceAlertStore();
   const ctx = { priceAlertStore: store, searchClient, priceAlertJudge };
-  const value = product.price / product.pack;
+  // Per kg, litre or piece since 2026-12-08 (per item before).
+  const value = referenceValue(product) ?? product.price / product.pack;
   const watch = await store.createWatch({ id: `w_${d.key.split('-')[0]}`, profileId: 'bench-profile-1', createdAt: new Date().toISOString(), product, targetEach: Math.round(value * 0.9 * 10000) / 10000 });
   let sweeps = 0; let waiting = 0;
   do {

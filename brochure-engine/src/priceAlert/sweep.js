@@ -8,9 +8,11 @@ import { MISTRAL_URL, postMistral } from '../offers/enrich.js';
 import { createKeyChain, MISTRAL_POOL_DEFINITIONS, withFailover } from '../offers/mistralKeys.js';
 import {
   JUDGE_BATCH, MAX_JUDGED_PER_SWEEP, VERDICT, barcodesOf, buildJudgeRequest, carryKey, combineVotes,
-  REASON, judgedVerdict, legacyKey, listingKey, parseJudgeReply, ruleVerdict, siblingBarcode, tokenOverlap,
+  REASON, judgeSizeOk, judgedVerdict, legacyKey, listingKey, parseJudgeReply, ruleVerdict, siblingBarcode, tokenOverlap,
 } from './identity.js';
-import { formatItem, listingText, readQuantity, sameItemSize, sizeText, statedPack, valueOf } from './quantity.js';
+import {
+  comparableItem, formatItem, listingText, readQuantity, referenceValue, rowValue, sameItemSize, sizeText, statedPack, valueOf,
+} from './quantity.js';
 import {
   alertId, bestOf, dealStatusOf, decideRound, endedAlerts, endedQuestions, plausibilityOf, questionId, questionsFrom,
 } from './decide.js';
@@ -76,10 +78,6 @@ function keptMaps(rows) {
   return { byKey, byCarry, owner, ownerByCarry };
 }
 
-const productValue = (product) => {
-  const price = Number(product?.price);
-  return Number.isFinite(price) && price > 0 && product?.pack ? Math.round((price / product.pack) * 10000) / 10000 : null;
-};
 
 // Every source state that is `ok` lets the sweep conclude a listing it did not
 // return is missing; anything else keeps the row as it was.
@@ -241,7 +239,11 @@ export async function sweepWatch(ctx, watch, {
     if (!singleWatch || d.verdict !== VERDICT.MATCH || SETTLED_BY.includes(d.by)) continue;
     const { listing } = candidates.get(key);
     const carried = d.carried?.items ?? null;
-    if (readQuantity(listing, { aiItems: d.aiItems ?? carried }).pack > 1) continue;
+    const q = readQuantity(listing, { aiItems: d.aiItems ?? carried });
+    if (q.pack > 1) continue;
+    // Another size has a code of its own: only one of the watched size is a
+    // sibling (2026-12-08: other sizes are compared by value).
+    if (sameItemSize(q.each || d.aiItem || d.carried?.item || null, product.item) === false) continue;
     const sibling = siblingBarcode(listing, barcodes.match, matchedCodes);
     if (sibling) {
       decided.set(key, { ...d, verdict: VERDICT.UNSURE, reason: REASON.BARCODE_SIBLING, detail: `${sibling.own} ≠ ${sibling.settled}` });
@@ -277,9 +279,11 @@ export async function sweepWatch(ctx, watch, {
     let { verdict } = d;
     let reason = d.reason;
     // A kept verdict meets a listing whose stated size changed: size wins
-    // over anything but the owner.
+    // over anything but the owner (a judge's yes holds for the watched size
+    // only, unless the brand does not matter).
     const stated = readQuantity(entry.listing).each || d.aiItem || d.carried?.item || null;
-    if (verdict === VERDICT.MATCH && d.by !== 'owner' && sameItemSize(stated, product.item) === false) {
+    const sizeOk = d.by === 'judge' ? judgeSizeOk(stated, product) : comparableItem(stated, product) !== false;
+    if (verdict === VERDICT.MATCH && d.by !== 'owner' && !sizeOk) {
       verdict = VERDICT.REJECT;
       reason = 'other_size';
     }
@@ -323,6 +327,12 @@ export async function sweepWatch(ctx, watch, {
   for (const prev of existing) {
     if (seenKeys.has(prev.key)) continue;
     const row = { ...prev, values: [], current: true, _changed: false };
+    // Per kg, litre or piece: from what the row stores, never a value an older
+    // reading wrote per item.
+    if (product.basis && prev.value != null) {
+      row.value = rowValue(prev, product);
+      if (row.value !== prev.value) row._changed = true;
+    }
     if (prev.source === 'browser') {
       row.current = Boolean(prev.lastSeenAt) && Date.parse(nowIso) - Date.parse(prev.lastSeenAt) <= BROWSER_FRESH_MS;
     } else if (sourceStateOf(prev, status) === 'ok' && !supplied) {
@@ -337,7 +347,7 @@ export async function sweepWatch(ctx, watch, {
 
   // 7. Plausibility (§6.1): too high = a pack the text missed, refused; too
   // low = never alerted on (it may be asked about) until the owner says yes.
-  const plausible = plausibilityOf(rows.filter((r) => r.current), { baseline: productValue(product), target });
+  const plausible = plausibilityOf(rows.filter((r) => r.current), { baseline: referenceValue(product), target, item: product.item });
   for (const r of rows) {
     const p = plausible.get(r.key);
     if (p === 'high' && r.verdict === VERDICT.MATCH && r.current) {
@@ -359,7 +369,8 @@ export async function sweepWatch(ctx, watch, {
     best, target, closePct: watch.closePct, dealStatus, seed: Boolean(watch.seedPending),
   });
   const events = [];
-  const itemLabel = formatItem(product.item);
+  // What every value is per: one kg, litre or piece (or one watched item).
+  const itemLabel = formatItem(product.basis || product.item);
   const eventOf = (r, kind, id, extra = {}) => ({
     id, watchId: watch.id, profileId: watch.profileId, kind, value: r.value ?? extra.value ?? null, price: r.price,
     pack: r.pack, itemLabel, targetEach: target, currency: watch.currency || 'SAR', store: r.store, source: r.source,
@@ -393,6 +404,7 @@ export async function sweepWatch(ctx, watch, {
   const bestOut = best ? {
     key: best.key, value: best.value, price: best.price, pack: best.pack, store: best.store, source: best.source,
     name: best.name, link: best.link, image: best.image, at: nowIso,
+    item: best.itemValue > 0 && best.itemUnit ? { value: best.itemValue, unit: best.itemUnit } : null,
   } : null;
   const newState = {
     episode: decision.episode,

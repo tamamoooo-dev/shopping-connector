@@ -3,10 +3,12 @@
 // memory store (sweep, schedule), then the API's profile walls.
 
 import assert from 'node:assert/strict';
-import { plausibility, readQuantity, valueOf } from './quantity.js';
 import {
-  VERDICT, buildProduct, carryKey, combineVotes, conflictWith, judgedVerdict, legacyKey, listingKey, namesBrand,
-  parseJudgeReply, ruleVerdict,
+  basisOf, comparableItem, formatItem, plausibility, readQuantity, referenceValue, rowValue, valueOf,
+} from './quantity.js';
+import {
+  VERDICT, buildJudgeRequest, buildProduct, carryKey, combineVotes, conflictWith, judgedVerdict, legacyKey, listingKey,
+  namesBrand, normalizeMatch, parseJudgeReply, queriesFor, ruleVerdict, sharesProductWord, statedVariants,
 } from './identity.js';
 import {
   alertId, bestOf, decideRound, endedAlerts, endedQuestions, plausibilityOf, questionsFrom,
@@ -14,7 +16,7 @@ import {
 import { createMemoryPriceAlertStore } from './store.js';
 import { sweepWatch } from './sweep.js';
 import { flyerPass, minuteTick, runPass, runRound } from './schedule.js';
-import { handlePriceAlerts } from './api.js';
+import { eventItem, handlePriceAlerts, matchView } from './api.js';
 import { flyerEntry } from './sources.js';
 import { handleRequest } from '../engine.js';
 
@@ -29,6 +31,10 @@ const REF = {
   brand: 'المراعي', price: 5.25, barcodes: ['6281007000001'], link: 'https://example.test/p1',
 };
 const product = buildProduct({ listing: REF, provider: 'panda' });
+// The owner ticked "same size only".
+const sized = buildProduct({ listing: REF, provider: 'panda', match: { size: true } });
+// A watch as stored before 2026-12-08: per item of its own size, no ticks.
+const legacy = (() => { const { basis, match, typed, ...rest } = product; return rest; })();
 const entry = (store, listing, source = 'online') => ({ store, source, listing, key: listingKey(source, store, listing) });
 
 // --- 1. quantity -------------------------------------------------------------------
@@ -49,7 +55,10 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   eq([cv.value, cv.note], [null, 'pack_conflict'], 'two pack counts: refused, never guessed');
   eq(cv.values.length, 2, 'both readings kept for a question');
   const small = { id: 'S1', name: 'المراعي حليب طويل الأجل كامل الدسم 200 مل', price: 1.5 };
-  eq(valueOf(small, product).note, 'other_size', 'another item size has no value');
+  // 2026-12-08: every size is compared per litre; "same size only" is a tick.
+  eq([valueOf(small, product).value, valueOf(small, product).note], [7.5, null], 'another item size is valued per litre');
+  eq(valueOf(small, sized).note, 'other_size', 'with the size ticked another size has no value');
+  eq(valueOf(small, legacy).note, 'other_size', 'a watch made before the basis still compares one size');
   eq(readQuantity({ name: 'المراعي حليب كامل الدسم 1 لتر علبتين' }).pack, 2, 'a dual beside a volume is two items');
   eq(readQuantity({ name: 'نادك حليب كامل الدسم طويل الأجل 4 حبات 1 لتر' }).pack, 4, '"4 حبات 1 لتر" is four litres (v4 read one)');
   eq(readQuantity({ name: 'ناجتس دجاج 20 قطعة 400 غ' }).pack, 1, 'a count beside a weight stays one box (nuggets)');
@@ -62,12 +71,44 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   eq(plausibility(4, [4, 4.2]), null, 'fewer than 3 peers says nothing');
 }
 
+// --- 1b. value per kg, litre or piece (2026-12-08) -------------------------------------
+// The owner: "1000 g for 30 sr is better than 800 at 28 .. the value of the
+// product not the size that matters".
+
+{
+  const cheese = buildProduct({ listing: { id: 'K1', name: 'المراعي جبنة شيدر 800 غ', price: 28 }, provider: 'panda' });
+  eq([cheese.basis, referenceValue(cheese)], [{ value: 1000, unit: 'g' }, 35], 'an 800 g product at 28 is 35 per kg');
+  eq(valueOf({ id: 'K2', name: 'المراعي جبنة شيدر 1 كغ', price: 30 }, cheese).value, 30, '1 kg at 30 is 30 per kg: the better value');
+  eq(valueOf({ id: 'K3', name: 'المراعي جبنة شيدر 2 × 400 غ', price: 26 }, cheese).value, 32.5, 'two 400 g at 26 is 32.50 per kg');
+  eq(valueOf({ id: 'K4', name: 'المراعي جبنة شيدر سائلة 1 لتر', price: 20 }, cheese).note, 'other_size', 'litres against kilograms are never compared');
+  eq([basisOf({ value: 185, unit: 'g' }), basisOf({ value: 1, unit: 'pcs' }), basisOf(null)], [{ value: 1000, unit: 'g' }, { value: 1, unit: 'pcs' }, null], 'per kg, per piece, or nothing');
+  eq([comparableItem({ value: 2000, unit: 'ml' }, product), comparableItem({ value: 2000, unit: 'ml' }, sized)], [true, false], 'any size in litres compares, unless the size is ticked');
+  eq([comparableItem({ value: 980, unit: 'ml' }, sized), comparableItem(null, product)], [true, null], 'the ticked size allows 6%; an unread size is not known');
+  eq(rowValue({ price: 8, pack: 1, itemValue: 2000, itemUnit: 'ml' }, product), 4, 'a stored 2 L row, per litre again');
+  eq(rowValue({ price: 8, pack: 1, itemValue: null, itemUnit: null }, product), null, 'no stored size: no value');
+  eq([referenceValue(product), referenceValue(legacy)], [5.25, 5.25], 'the reference per litre; per item without a basis');
+  eq([formatItem(product.basis), formatItem(cheese.basis), formatItem(basisOf({ value: 1, unit: 'pcs' }))], ['1 L', '1 kg', '1 pc'], 'what a value is per');
+  eq(eventItem({ itemLabel: '1 kg', value: 35, price: 28, pack: 1 }), { value: 800, unit: 'g' }, 'an alert per kg knows the size it sold');
+  eq(eventItem({ itemLabel: '185 g', value: 6, price: 6, pack: 1 }), null, 'an alert per item of the watched size says nothing more');
+  // Peers of the row's own size: a small carton costs more a litre, so it
+  // must not make a 1 L deal look "too low" (live 2026-12-08: 125 ml Nadec
+  // cartons at 10–14 a litre beside 1 L at 5).
+  const L = (key, value, ml) => ({ key, verdict: VERDICT.MATCH, value, itemValue: ml, itemUnit: 'ml' });
+  const mixed = [L('a', 5, 1000), L('b', 5.2, 1000), L('c', 4.9, 1000), L('d', 12, 125), L('e', 11, 125), L('f', 12.5, 200), L('g', 14, 125), L('h', 10, 200)];
+  eq(plausibilityOf([...mixed, L('x', 3, 1000)], { target: 4.17 }).get('x'), 'ok', 'a 1 L deal is held to the 1 L peers, not the small cartons');
+  eq(plausibilityOf([...mixed, L('y', 1.5, 125)], { target: 4.17 }).get('y'), 'low', 'a 125 ml at 1.50 a litre is far below its own size');
+}
+
 // --- 2. identity -------------------------------------------------------------------
 
 {
   const rv = (store, listing, opts) => ruleVerdict(entry(store, listing), product, opts);
   eq(rv('panda', { ...REF }).reason, 'anchor', 'the picked listing is the anchor');
-  eq(rv('tamimi', { id: 'X', name: 'المراعي حليب طويل الأجل كامل الدسم 200 مل', price: 1.5 }).reason, 'other_size', 'other size rejects');
+  const small200 = { id: 'X', name: 'المراعي حليب طويل الأجل كامل الدسم 200 مل', price: 1.5 };
+  eq(rv('tamimi', small200).reason, 'same_title', 'another size of the same product matches (compared per litre)');
+  eq(ruleVerdict(entry('tamimi', small200), sized).reason, 'other_size', 'with the size ticked, another size rejects');
+  eq(ruleVerdict(entry('tamimi', small200), legacy).reason, 'other_size', 'so it does for a watch without a basis');
+  eq(rv('tamimi', { id: 'X', name: 'المراعي حليب بودرة كامل الدسم 400 غ', price: 15 }).reason, 'other_size', 'grams against a litre watch: refused');
   eq(rv('tamimi', { id: 'X', name: 'المراعي حليب طويل الأجل قليل الدسم 1 لتر', price: 5 }).reason, 'conflict', 'low fat ≠ full fat');
   eq(rv('tamimi', { id: 'X', name: 'نادك حليب طويل الأجل كامل الدسم 1 لتر', price: 4.5 }).reason, 'other_brand', 'another brand');
   eq(rv('tamimi', { id: 'X', name: 'شامبو هيد اند شولدرز 1 لتر', price: 30 }).reason, 'nothing_in_common', 'nothing in common');
@@ -114,7 +155,75 @@ const entry = (store, listing, source = 'online') => ({ store, source, listing, 
   eq(parseJudgeReply('not json at all', 2).results, [null, null], 'a broken reply is no answer, never a match');
   eq(judgedVerdict(lst, product, null).verdict, VERDICT.WAITING, 'no answer: waiting');
   eq(judgedVerdict(lst, product, no).verdict, VERDICT.REJECT, 'a judge no rejects');
-  eq(judgedVerdict({ id: 'n', name: 'حليب المراعي', price: 2 }, product, { same: 'yes', items: null, item: { value: 200, unit: 'ml' } }).reason, 'other_size', 'the judge reading another size rejects');
+  const read200 = { same: 'yes', items: null, item: { value: 200, unit: 'ml' } };
+  const anyBrand = buildProduct({ listing: REF, provider: 'panda', match: { brand: false } });
+  eq(judgedVerdict({ id: 'n', name: 'حليب المراعي', price: 2 }, product, read200).reason, 'other_size', "brand ticked: the judge's yes holds for the watched size only");
+  eq(judgedVerdict({ id: 'n', name: 'حليب المراعي', price: 2 }, anyBrand, read200).verdict, VERDICT.MATCH, 'any brand: another size it reads is a match, per litre');
+}
+
+// The owner's ticks (2026-12-08): "the default is the value + the brand …
+// full fat .. sub categories .. a tick if it does not matter .. the size".
+{
+  eq([product.match, matchView(product), matchView(legacy)], [
+    { brand: true, size: false, open: [] }, { brand: true, size: false, open: [] }, { brand: true, size: true, open: [] },
+  ], 'the default ticks: brand and variants on, size off; a watch without a basis keeps its size');
+  eq(statedVariants(product), [{ group: 'fat', value: 'full fat' }, { group: 'freshness', value: 'long-life' }], 'the variants the name states');
+  eq(normalizeMatch({ brand: false, open: ['fat', 'oil', 'nonsense'], size: 'yes' }, product), { brand: false, size: false, open: ['fat'] },
+    'only a stated variant opens; the size needs true');
+  const anyBrand = buildProduct({ listing: REF, provider: 'panda', match: { brand: false } });
+  const fatOpen = buildProduct({ listing: REF, provider: 'panda', match: { open: ['fat'] } });
+  const nadec = { id: 'X', name: 'نادك حليب طويل الأجل كامل الدسم 1 لتر', price: 4.5 };
+  eq(ruleVerdict(entry('tamimi', nadec), product).reason, 'other_brand', 'brand ticked: Nadec is another brand');
+  eq(ruleVerdict(entry('tamimi', nadec), anyBrand).verdict, null, 'any brand: Nadec goes to the judge');
+  eq(ruleVerdict(entry('tamimi', { id: 'X', name: 'المراعي حليب طويل الامد كامل الدسم 1 لتر', price: 4.9 }), anyBrand).verdict, null,
+    'any brand: no agreement on the brand, the judge decides');
+  eq(namesBrand({ name: 'حليب كامل الدسم' }, anyBrand), true, 'any brand: every listing names it');
+  const lowFat = { id: 'X', name: 'المراعي حليب طويل الأجل قليل الدسم 1 لتر', price: 3 };
+  eq(conflictWith(lowFat, product)?.code, 'conflict', 'fat ticked: low fat is another product');
+  eq(conflictWith(lowFat, fatOpen), null, 'fat open: low fat is the same product');
+  eq(conflictWith({ name: 'المراعي حليب طازج قليل الدسم 1 لتر' }, fatOpen)?.detail, 'freshness: fresh ≠ long-life', 'the freshness still counts');
+  // The judge's instructions: a default watch's are the benchmark's, word for word.
+  const req = (p) => buildJudgeRequest(p, [{ store: 'x', listing: nadec }]).messages;
+  eq(req(product), req(legacy), 'a default watch asks the judge exactly as before');
+  ok(req(anyBrand)[0].content.includes('This shopper compares EVERY brand') && !req(anyBrand)[0].content.includes('Another brand is "no"')
+    && req(anyBrand)[1].content.includes('Brand: any'), 'any brand: the brand rule gives way');
+  ok(req(fatOpen)[0].content.includes('Not checked for this shopper (never a reason for "no" or "unsure"): full fat / low fat / skimmed')
+    && !req(fatOpen)[0].content.includes('→ no (low fat)'), 'fat open: said so, and its example gone');
+  // Search words leave out what does not matter, and come back with the ticks.
+  ok(anyBrand.queries.length && anyBrand.queries.every((q) => !/المراعي|almarai/i.test(q)), 'any brand: no search names Almarai');
+  ok(fatOpen.queries.length && fatOpen.queries.every((q) => !/كامل الدسم|full fat/i.test(q)), 'fat open: no search says full fat');
+  const typed = buildProduct({ listing: REF, provider: 'panda', typed: 'حليب المراعي الطويل', match: { brand: false } });
+  eq(queriesFor({ ...typed, match: product.match }), buildProduct({ listing: REF, provider: 'panda', typed: 'حليب المراعي الطويل' }).queries,
+    'ticks set back: the default words again, the typed search too');
+  // Another size, brand ticked: only the rules may call it the watched
+  // product (dry run 2026-12-08: the judge's yes to other sizes was almost
+  // always another brand or product). Any brand: the judge decides the kind.
+  const premium = { id: 'PR', name: 'Almarai Milk Premium 2L', price: 9 };
+  eq(ruleVerdict(entry('tamimi', premium), product).reason, 'other_size', 'brand ticked: another size with another title is refused, never judged');
+  eq(ruleVerdict(entry('tamimi', premium), anyBrand).verdict, null, 'any brand: it goes to the judge');
+  const twoLitre = { id: 'TL', name: 'المراعي حليب طويل الأجل كامل الدسم 2 لتر', price: 9 };
+  eq([ruleVerdict(entry('tamimi', twoLitre), product).verdict, ruleVerdict(entry('tamimi', twoLitre), product).reason], [VERDICT.MATCH, 'same_title'], 'the same title in another size matches by the rules');
+  const puck = buildProduct({ listing: { id: 'PK', name: 'PUCK MOZZARELLA', brand: 'Puck', size: '900GM', price: 31.95 }, provider: 'prime', match: { brand: false } });
+  const triangles = { id: 'PT', name: 'Puck Triangle Cheese 8×120g', brand: 'Puck', price: 5.6 };
+  eq([sharesProductWord(triangles, puck), ruleVerdict(entry('danube', triangles), puck).reason], [false, 'other_product'], "any brand: another size naming none of the product's words is another product");
+  eq(sharesProductWord({ name: 'جبن موزاريلا 200 غ' }, puck), null, 'no script in common: the judge decides');
+  // A judge's no for a size kept from before stays a no.
+  const prior = { verdict: VERDICT.REJECT, verdictBy: 'judge', reason: 'other_size', reasonText: '200 ml ≠ 1 L', pack: 1, itemValue: 200, itemUnit: 'ml' };
+  const tiny = { id: 'SM', name: 'حليب المراعي صغير', price: 1.5 };
+  const keptSize = { byKey: new Map([[listingKey('online', 'tamimi', tiny), prior]]), byCarry: new Map(), owner: new Map(), ownerByCarry: new Map() };
+  eq(ruleVerdict(entry('tamimi', tiny), product, { kept: keptSize }).verdict, VERDICT.REJECT, 'a kept size refusal stays refused');
+
+  // A brand the lexicon does not know (Nature Land): a listing naming a brand
+  // it knows that the reference does not name is another brand (dry run: the
+  // judge called Goody and Maggi "same brand").
+  const nature = buildProduct({ listing: { id: 'NL', name: 'زبدة الفول السوداني من ناتشر لاند، 250 غرام - عبوة من قطعة واحدة', price: 31.95 }, provider: 'amazon' });
+  eq(nature.brand, null, 'Nature Land is not in the lexicon');
+  eq(conflictWith({ name: 'قودي زبدة الفول السوداني 250 جم' }, nature)?.code, 'other_brand', 'Goody is another brand, at any size');
+  eq(conflictWith({ name: 'زبدة الفول السوداني ناتشر لاند 500 غرام' }, nature), null, 'a listing naming no brand it knows is left to the rules and the judge');
+  const jody = buildProduct({ listing: { id: 'JD', name: 'زبدة الفول السوداني من جودي 340 غرام', price: 20 }, provider: 'amazon' });
+  eq([jody.brand, conflictWith({ name: 'قودي زبدة الفول السوداني 340 جم' }, jody)], [null, null], 'a brand the reference spells one letter apart (جودي / قودي) is its own');
+  eq(conflictWith({ name: 'قودي زبدة الفول السوداني 250 جم' }, buildProduct({ listing: { id: 'NL', name: 'زبدة الفول السوداني من ناتشر لاند 250 غرام', price: 31.95 }, provider: 'amazon', match: { brand: false } })), null,
+    'any brand: Goody is fine');
 }
 
 // --- 3. decide ----------------------------------------------------------------------
@@ -531,6 +640,33 @@ const flyerRow = (id, price) => ({
   eq([Boolean(a.endedAt), a.now], [true, undefined], 'above the target it ends and carries no price of today');
 }
 
+// Value across sizes (2026-12-08): a 2 L of the watched milk at 8.00 is 4.00
+// a litre, the best deal on a 4.50 target; with the size ticked it is another
+// size. A row carried unseen is valued again per litre from what it stores.
+{
+  const { ctx, listings } = world();
+  listings.danube = [{ id: 'D2', name: 'المراعي حليب طويل الأجل كامل الدسم 2 لتر', price: 8 }];
+  const store = ctx.priceAlertStore;
+  for (const [id, p] of [['wv', product], ['wz', sized]]) {
+    await store.createWatch({ id, profileId: PROFILE_A, createdAt: '2026-12-07T04:00:00Z', product: p, targetEach: 4.5 });
+    await store.updateWatch(id, { seedPending: false });
+  }
+  await store.upsertListings('wv', [{
+    key: 'browser|lulu|L9', store: 'lulu', source: 'browser', listingId: 'L9', name: 'المراعي حليب طويل الأجل كامل الدسم 2 لتر',
+    price: 9, pack: 1, itemValue: 2000, itemUnit: 'ml', value: 9, verdict: 'match', verdictBy: 'judge', reason: 'judge_yes',
+    firstSeenAt: '2026-12-07T03:00:00.000Z', lastSeenAt: '2026-12-07T03:30:00.000Z',
+  }]);
+  const rv = await sweepWatch(ctx, await store.getWatch('wv'), { mode: 'index', now: new Date('2026-12-07T04:00:00Z') });
+  eq([rv.best.store, rv.best.value, rv.best.item, rv.alerted.length], ['danube', 4, { value: 2000, unit: 'ml' }, 1], 'the 2 L at 4.00 a litre is the deal');
+  const [alert] = await store.openEvents('wv');
+  eq([alert.itemLabel, alert.value, alert.price], ['1 L', 4, 8], 'the alert is per litre, at the price the store asks');
+  const l9 = (await store.listListings('wv')).find((x) => x.listingId === 'L9');
+  eq(l9.value, 4.5, 'a carried 2 L row is valued per litre again (9.00 → 4.50)');
+  const rz = await sweepWatch(ctx, await store.getWatch('wz'), { mode: 'index', now: new Date('2026-12-07T04:00:00Z') });
+  const d2 = (await store.listListings('wz')).find((x) => x.listingId === 'D2');
+  eq([d2.verdict, d2.reason, rz.best.store], ['reject', 'other_size', 'tamimi'], 'with the size ticked the 2 L is another size');
+}
+
 // The same maker's other item: another barcode on ONE item stops at unsure
 // (replay 2026-12-07: Goody light tuna 628101480042 vs Tenderina 628101480047).
 {
@@ -600,7 +736,9 @@ const flyerRow = (id, price) => ({
   eq([res.status, body.suggested], [422, 4.73], 'a target at or above today\'s price is refused with a suggestion');
   res = await call('POST', '/price-alerts/preview', PROFILE_A, { listing: { ...REF, name: 'المراعي حليب طويل الأجل كامل الدسم 1 لتر × 12', price: 54 }, provider: 'panda' });
   body = await res.json();
-  eq([body.pack, body.todayEach, body.suggested, body.existing, body.item], [12, 4.5, 4.05, null, { value: 1000, unit: 'ml' }], 'the preview: pack, price per item, a suggested target');
+  eq([body.pack, body.todayEach, body.suggested, body.existing, body.item], [12, 4.5, 4.05, null, { value: 1000, unit: 'ml' }], 'the preview: pack, price per litre, a suggested target');
+  eq([body.basis, body.basisLabel, body.match, body.variants.map((v) => v.group)],
+    [{ value: 1000, unit: 'ml' }, '1 L', { brand: true, size: false, open: [] }, ['fat', 'freshness']], 'the preview: per litre, the ticks and their defaults');
   res = await call('POST', '/price-alerts', PROFILE_A, { listing: { id: 'z', name: 'حليب', price: 5 }, targetEach: 1 });
   eq(res.status, 422, 'a product whose size cannot be read is refused');
   res = await call('POST', '/price-alerts', PROFILE_A, { listing: { ...REF, provider: 'panda' }, targetEach: 4.5 });
@@ -629,6 +767,29 @@ const flyerRow = (id, price) => ({
   eq(res.status, 200, 'check now');
   res = await call('POST', `/price-alerts/check?id=${wid}`, PROFILE_A);
   eq(res.status, 429, 'check now twice in 10 minutes is refused');
+
+  // New ticks: new search words, the judge's answers asked again (the owner's
+  // kept), and a fresh start as for a new target.
+  await ctx.priceAlertStore.updateWatch(wid, { seedPending: false, indexState: 'ready' });
+  await ctx.priceAlertStore.upsertListings(wid, [
+    { key: 'k-judge', store: 'tamimi', source: 'online', listingId: 'J', verdict: 'reject', verdictBy: 'judge', reason: 'judge_no' },
+    { key: 'k-owner', store: 'tamimi', source: 'online', listingId: 'O', verdict: 'reject', verdictBy: 'owner', reason: 'owner_no' },
+  ]);
+  res = await call('PATCH', `/price-alerts?id=${wid}`, PROFILE_A, { match: { brand: false } });
+  body = await res.json();
+  const wm = await ctx.priceAlertStore.getWatch(wid);
+  const lm = Object.fromEntries((await ctx.priceAlertStore.listListings(wid)).map((x) => [x.key, x]));
+  eq([body.watch.product.match.brand, wm.seedPending, wm.indexState, lm['k-judge'].verdict, lm['k-owner'].verdict],
+    [false, true, 'due', 'waiting', 'reject'], 'new ticks: re-seeded, the judge asked again, the owner\'s answer kept');
+  ok(wm.product.queries.every((q) => !/المراعي|almarai/i.test(q)), 'and new search words');
+  res = await call('PATCH', `/price-alerts?id=${wid}`, PROFILE_A, { match: 'any' });
+  eq(res.status, 400, 'ticks must be an object');
+  await ctx.priceAlertStore.createWatch({ id: 'wl', profileId: PROFILE_A, createdAt: new Date().toISOString(), product: { ...legacy, listingId: 'legacy' }, targetEach: 4 });
+  res = await call('PATCH', '/price-alerts?id=wl', PROFILE_A, { match: { brand: false } });
+  eq(res.status, 409, 'a watch made before the basis changes no ticks until it is moved');
+  res = await call('POST', '/price-alerts', PROFILE_A, { listing: { id: 'N7', name: 'نادك حليب طازج كامل الدسم 1 لتر', price: 6.5 }, provider: 'noon', targetEach: 5, match: { open: ['fat'] } });
+  body = await res.json();
+  eq([res.status, body.watch.product.match], [201, { brand: true, size: false, open: ['fat'] }], 'a watch is made with its ticks');
 
   // Linking a second device: B's watches move to A only with a code A made.
   await ctx.priceAlertStore.createWatch({ id: 'wb', profileId: PROFILE_B, createdAt: new Date().toISOString(), product: { ...product, listingId: 'other' }, targetEach: 3 });
@@ -695,7 +856,7 @@ const flyerRow = (id, price) => ({
     method, headers: { 'Content-Type': 'application/json' }, body: b == null ? undefined : JSON.stringify(b),
   }), ctx);
   const plan = await (await call('GET', `/watches/observe?profile=${PROFILE_A}`)).json();
-  eq([plan.stores, plan.watches.map((w) => w.id)], [['lulu', 'carrefour'], ['w3']], 'the browser-check plan lists this profile’s watches');
+  eq([plan.stores, plan.watches.map((w) => w.id), plan.watches[0].basis], [['lulu', 'carrefour'], ['w3'], { value: 1000, unit: 'ml' }], 'the browser-check plan lists this profile’s watches');
   eq((await (await call('GET', `/watches/observe?profile=${PROFILE_B}`)).json()).watches, [], 'and never another profile’s');
   eq((await call('POST', `/watches/observe?profile=${PROFILE_B}&id=w3`, { store: 'lulu', listings: [] })).status, 404, 'another profile cannot post');
   const res = await call('POST', `/watches/observe?profile=${PROFILE_A}&id=w3`, {

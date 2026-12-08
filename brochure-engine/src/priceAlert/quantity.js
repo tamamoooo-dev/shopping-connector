@@ -91,6 +91,44 @@ export function sameItemSize(a, b, tolerance = ITEM_SIZE_TOLERANCE) {
   return (hi - Math.min(a.value, b.value)) / hi <= tolerance;
 }
 
+// What a watch compares on (the owner, 2026-12-08: "1000 g for 30 sr is
+// better than 800 at 28 .. the value of the product not the size"): the price
+// of one kilogram, one litre or one piece, whatever size each listing sells.
+// A watch made before that compared one item of its own size: no basis.
+export function basisOf(item) {
+  if (item?.unit === 'g' || item?.unit === 'ml') return { value: 1000, unit: item.unit };
+  if (item?.unit === 'pcs') return { value: 1, unit: 'pcs' };
+  return null;
+}
+
+// Whether a listing's item can be valued against the watched product: the
+// same kind of measure for a watch per kg, litre or piece; the same size for
+// a watch per item, or one whose owner ticked "same size only"
+// (product.match.size). true | false | null (not known).
+export function comparableItem(item, product) {
+  if (product?.basis && product.match?.size !== true) return item?.unit ? item.unit === product.basis.unit : null;
+  return sameItemSize(item, product?.item);
+}
+
+// The watched product's own value (the listing it was made from), per kg,
+// litre or piece, or per item for a watch without a basis.
+export function referenceValue(product) {
+  const price = Number(product?.price);
+  if (!(Number.isFinite(price) && price > 0 && product?.pack > 0)) return null;
+  const per = price / product.pack;
+  const b = product.basis;
+  if (!b) return round4(per);
+  return product.item?.value > 0 && product.item.unit === b.unit ? round4((per * b.value) / product.item.value) : null;
+}
+
+// A stored row's value again from what it stores (price, items, item size):
+// a row not seen this sweep keeps what an older reading wrote.
+export function rowValue(row, product) {
+  const b = product?.basis;
+  if (!b || !(row?.price > 0) || !(row.pack > 0) || !(row.itemValue > 0) || row.itemUnit !== b.unit) return null;
+  return round4((row.price / row.pack) * (b.value / row.itemValue));
+}
+
 export function formatItem(item) {
   if (!item) return null;
   if (item.unit === 'ml') return item.value >= 1000 ? `${+(item.value / 1000).toFixed(3)} L` : `${item.value} ml`;
@@ -222,7 +260,8 @@ export function statedPack(listing = {}) {
   return readPackPhrase(`${listingText(listing)} ${sizeText(listing)}`) ? null : 1;
 }
 
-// The price per item of the watched size.
+// The price per kg, litre or piece (a watch with a basis), else per item of
+// the watched size.
 //   { purchasePrice, pack, items, item, value, sizeVerified, note, values }
 // `value` is null when it cannot be stated honestly; `note` says why:
 //   'no_price' | 'other_size' | 'no_size' | 'pack_conflict'.
@@ -234,12 +273,16 @@ export function valueOf(listing, reference, { aiItems = null, aiItem = null } = 
   const terms = purchaseTerms(listing);
   const q = readQuantity(listing, { aiItems });
   const item = q.each || aiItem || null;
-  const same = sameItemSize(item, reference?.item);
+  const basis = reference?.basis || null;
+  const same = comparableItem(item, reference);
   if (same === false) return { purchasePrice, item, pack: q.pack, value: null, note: 'other_size' };
-  const scale = same && item.value !== reference.item.value ? reference.item.value / item.value : 1;
+  // Per kg, litre or piece: by the listing's own size. Per item: scaled to the
+  // watched size when it is within 6% of it.
+  const scale = basis ? (same ? basis.value / item.value : 1)
+    : same && item.value !== reference.item.value ? reference.item.value / item.value : 1;
   const per = (pack) => round4((purchasePrice / (pack * Math.max(1, terms.received))) * scale);
   const values = q.packs.map(per);
-  const verified = same === true || (!reference?.item && !item);
+  const verified = same === true || (!basis && !reference?.item && !item);
   const base = {
     purchasePrice, pack: q.pack, items: q.pack * Math.max(1, terms.received), packSource: q.packSource,
     item, sizeVerified: verified, values,
