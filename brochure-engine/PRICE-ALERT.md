@@ -170,9 +170,9 @@ site moves and duplicate flyer tiles reuse one verdict:
    - naming none of the product's words beyond the brand → reject (other
      product: Goody mayonnaise on a Goody tuna watch);
    - the rest go to **the judge for other sizes** (rung 10b), the brand ticked
-     or not. Without it (no AI binding) the brand ticked refuses another title
-     ("other size, another title") and any brand asks rung 10's judge, as
-     before 10b.
+     or not. Without it (a store with no judge queue, as in some tests) the
+     brand ticked refuses another title ("other size, another title") and any
+     brand asks rung 10's judge, as before 10b.
 9. **Kept verdict:** the same listing key, or the same store + normalized name +
    size, was decided before → reuse it.
 10. **Judge (the watched size):** `ministral-14b-2512`, two votes, batches of
@@ -183,21 +183,32 @@ site moves and duplicate flyer tiles reuse one verdict:
     - A "yes" holds for a size only it read when that is the watched size;
       with any brand, for any size of the same measure (`judgeSizeOk`).
 
-    **10b. Judge for other sizes (2026-12-08, owner: "add ai either Claude
-    through sdk or qwen in cloudflare"):** `@cf/qwen/qwen3.8-27b` on Workers AI
-    through the Worker's AI binding (no key), JSON mode, thinking off, 90 s a
-    call; asked word for word what rung 10 asks (the prompt says size and pack
-    count are checked by code). Two votes, batches of 20, at most 60 listings a
-    sweep in an index pass and 20 otherwise, possible deals first. A "yes" holds
-    for any size of the same measure the store itself states, except **another
-    form**: a title saying slices or sandwich (شرائح, ساندوتش, …) that the
-    watched name does not say stops at unsure (`otherForm`), so the owner
-    decides. Measured on the live watches' other sizes (§15): 0 wrong yeses
-    where `ministral-14b` gave 2 false deals (other brands called "the same");
-    the replay of the first index found 4 wrong yeses, all another form, and
-    none after the form rule. A prompt telling it any size is the same product
-    was dropped: one vote then called six cheap jars of another brand the
-    watched peanut butter.
+    **10b. Judge for other sizes (2026-12-08): Claude Opus 5.5 at effort high,
+    on the owner's PC** (`pcJudge.js PC_JUDGE`), through the Agent SDK on his
+    Claude plan: no API key and no bill per call. The owner asked for "Claude
+    through sdk or qwen in cloudflare"; Qwen on Workers AI was built and
+    measured first, then dropped (owner: "qwen cost real money … i have claude
+    subscription"; Opus "medium / high then pick one").
+    - It is asked word for word what rung 10 asks (the prompt says size and
+      pack count are checked by code). Two votes, batches of 20, the second
+      vote over the lanes reversed (`votePlan`), the two votes combined as
+      rung 10 combines them (`combineVotes`): a yes needs both; a listing that
+      got only one vote stays waiting and is filed again.
+    - It answers **between sweeps** (§8.4): a sweep files the listings in the
+      queue and leaves them **waiting** (no verdict, never shown as a deal,
+      never alerting); the PC's answer decides them and the next minute's
+      flyer pass alerts if one is a deal. Without the PC nothing is guessed:
+      the listings wait.
+    - A "yes" holds for any size of the same measure the store itself states,
+      except **another form**: a title saying slices or sandwich (شرائح,
+      ساندوتش, …) that the watched name does not say stops at unsure
+      (`otherForm`), so the owner decides. A pack sibling (the same shop item
+      sold as a pack) takes its single's verdict.
+    - Measured on the live watches' other sizes (§15): 0 wrong yeses at both
+      efforts (Qwen 0, `ministral-14b` 2 false deals: other brands called "the
+      same"). A prompt telling the judge any size is the same product was
+      dropped: one vote of Qwen then called six cheap jars of another brand the
+      watched peanut butter.
 
 Rules carried from v4: pack count is never identity; size per item is identity
 only with the size ticked (2026-12-08); an assortment is never a match; an unsure never becomes a yes by re-asking;
@@ -365,6 +376,49 @@ Every scheduled job holds a D1 lease (`lease_until`). Its writes are idempotent:
 
 Every network call has a timeout: store search 20 s, judge 45 s.
 
+### 8.4 The judge for other sizes on the owner's PC (2026-12-08)
+The PC asks; the engine never calls the PC (the Vision reader's pull model).
+
+- **Filing.** A sweep files the other sizes no rung settles, not kept and not
+  filed already, in **sets** (`price_alert_judge_sets`): at most 60 store
+  products a set, a shop item and its packs together, possible deals (value
+  ≤ 1.25 × target) first. Each set holds its ≤6 requests, built by the engine
+  (`judgeSets`), and the product's fingerprint (`productHash`). A queue that
+  fails leaves the listings waiting, noted on the sweep, and the next sweep
+  files them; the sweep itself never fails for it.
+- **Asking.** `GET /price-alerts/judge/queue?sets=2` (ingest secret) leases
+  sets for 15 minutes and returns `{account, model, effort, waiting, sets:
+  [{id, requests: [{system, user}]}]}`. The call is the PC's heartbeat
+  (`judge_pc_seen`, shown on ops). With the readers' ops switch on Off it hands
+  out nothing.
+- **Answering.** `POST /price-alerts/judge/answers {id, replies}`, one reply a
+  request (null for one that failed). The engine:
+  - drops the set if the watch is gone, paused or its product changed (ticks,
+    brand);
+  - decides each listing (`decideSet`) and writes only listings still
+    `waiting`: an owner's answer or a rule that came first stays;
+  - deletes the set and marks the watch flyer-due, so the next minute's flyer
+    pass (D1 only) re-decides the watch and alerts on a deal;
+  - puts the set back in the queue when no reply decided anything.
+- **Racing.** A sweep that writes `waiting` over a listing the judge decided
+  meanwhile keeps the judge's verdict (the upsert's guard).
+- **Giving up.** A set leased 3 times without an answer, or 3 days old, is
+  dropped; the next sweep files its listings again.
+- **The index pass and the seed.** Waiting listings leave an index pass
+  incomplete, so it is due again in 5 minutes, at most 8 times (§8.1), and the
+  seed (§7.4) holds until the PC has answered. A PC that stays away longer
+  lets the passes run out: the seed clears, and a later answer on a listing
+  that was there at creation can alert. So the PC task is installed before
+  anything starts index passes for other sizes (the 2026-12-08 data
+  migration).
+- **The PC.** Task `\SuperSearch\PriceAlertJudge` every minute (one at a time,
+  ≤60 minutes) runs `pc-reader/judge.mjs`: 2 sets a call, 3 requests at a
+  time, 2 tries a request, until the queue is empty or 50 minutes pass. It
+  uses the account the readers' ops switch picks (Claude 60 or Claude 50;
+  never moving to the other one by itself), stops at the plan's limit (the
+  readers' shared `logs/accounts.json`) and when the switch moves. Log:
+  `pc-reader/logs/judge.log`.
+
 ## 9. Budgets (HANDOFF §8 redone)
 
 **Per watch, per sweep:**
@@ -376,7 +430,7 @@ Every network call has a timeout: store search 20 s, judge 45 s.
 | Mini marts | 1 D1 read |
 | Index / state writes | ≤12 D1 statements (100 rows each) |
 | Judge | ≤3 batches × 2 votes = ≤6 Mistral requests, only for new keys |
-| Judge for other sizes | ≤3 batches × 2 votes = ≤6 Workers AI requests, only for new keys of another size |
+| Judge for other sizes | no AI call in the Worker: new keys of another size are filed for the PC (1 D1 read + 1 write) |
 
 **Round:**
 - 90 watches × 2 rounds = 180 runs a day, each a SELF child with ≤45
@@ -392,16 +446,19 @@ Every network call has a timeout: store search 20 s, judge 45 s.
 - Worst day (90 new watches): 540 requests, spread by the 2-per-tick index cap.
   That is about 45 minutes of a 30/min key.
 
-**Judge for other sizes (Workers AI, 2026-12-08):**
-- ~200 neurons a request (a batch of 20: ~1,600 tokens in, ~480 out;
-  measured). Workers Paid includes 10,000 neurons a day for every Worker of
-  the account; beyond that $0.011 per 1,000.
+**Judge for other sizes (the owner's PC, 2026-12-08):**
+- Claude Opus 5.5 at effort high on the owner's Claude plan: no bill per
+  call; it counts against the plan's limits, which the PC readers (Vision,
+  Mini marts) share. A batch of 20 is ~2,900 tokens in and ~1,100 out,
+  thinking included (measured).
 - The first index after the 2026-12-08 migration: 765 other sizes on the 8
-  live watches (319 on one). Replayed: 84 requests, 18,317 neurons, once
-  (≈ $0.09 beyond the included 10,000). Then only new listings of another
+  live watches (319 on one) → 18 sets, 84 requests, about 6 minutes at 3 at
+  a time; about $2.85 at API prices, once. Then only new listings of another
   size: a few requests a day.
-- Latency: half the replies in 13 s, nine in ten within 22 s, the slowest 56 s;
-  the call gives up at 90 s and the listings wait for the next pass.
+- Latency: half the replies in 13 s, nine in ten within 18 s, the slowest
+  25 s; a call gives up at 4 minutes and is tried once more.
+- The Worker: 1 D1 read + 1 write a sweep to file; per set, one lease and one
+  answer (a few D1 statements each).
 
 **Flyer pass:**
 - 1 rowid-range read + 1 read of active watches + ≤3 × 4 D1 searches a minute,
@@ -475,9 +532,10 @@ viewer (with the offer as the anchor) and Browse. All open one dialog.
 | `price_alert_listings` | (watch_id, listing_key) PK, store, source, listing_id, name, brand, size_text, link, image, barcodes, item_value, item_unit, pack, price, value, value_note, verdict, verdict_by, reason, reason_text, asked_at, first_seen_at, last_seen_at, missing_rounds, in_stock |
 | `price_alert_events` | id (kept `a_…`), watch_id, profile_id, kind (target / lower / question), value, price, pack, item_label, target_each, store, source, name, link, image, listing_key, observed_at, seen, ended_at, status (NULL / `doubtful`), note |
 | `price_alert_runs` | id, watch_id, slot_key UNIQUE with watch_id, status, attempts, next_attempt_at, lease_token, lease_until, result_json, timestamps |
-| `price_alert_meta` | key → value: the flyer watermark |
+| `price_alert_meta` | key → value: the flyer watermark; `judge_pc_seen` (the PC judge's last call) |
 | `price_alert_push` | profile_id, endpoint PK, keys_json, created_at, last_sent_at, failures |
 | `price_alert_links` | code PK, profile_id, expires_at, used_at |
+| `price_alert_judge_sets` (2026-12-08) | id PK, watch_id, product_hash, priority, keys (JSON), body (JSON: the requests and the members), created_at, lease_until, lease_token, tries: the judge for other sizes' queue (§8.4); migration `migrate-2026-12-08-price-alert-judge.sql`, additive, run **before** the Worker that uses it |
 
 **Migration** (`migrate-2026-12-07-price-alert.sql`): it creates the tables, then
 copies with `INSERT OR IGNORE`. Every old table stays as it was, so a rollback
@@ -511,7 +569,8 @@ to v4 finds its own data untouched.
 | `POST /price-alerts/check?profile=&id=` | due now, at most once per 10 min |
 | `POST /price-alerts/push?profile=`, `DELETE /price-alerts/push?profile=` | Web Push subscription |
 | `POST /price-alerts/link?profile=` → `{code}`; `POST /price-alerts/link/join` | link devices `{code, move}` |
-| `POST /price-alerts/run`, `/price-alerts/index`, `GET /price-alerts/ops` | internal, ingest secret |
+| `POST /price-alerts/run`, `/price-alerts/index`, `GET /price-alerts/ops` | internal, ingest secret; ops carries `judge: {sets, listings, oldestAt, pcSeenAt, pcOn}` |
+| `GET /price-alerts/judge/queue?sets=n`, `POST /price-alerts/judge/answers` | internal, ingest secret: the PC judge (§8.4) |
 
 The old `/watches*` and `/alerts*` routes answer 410 ("Price alerts were
 updated — reload the app"). The exception is `POST /watches/observe` (browser
@@ -525,11 +584,14 @@ checks), which now feeds v5.
 | `identity.js` | pure | reference, listing key, the ladder, the judge request and reply |
 | `decide.js` | pure | best, episodes, alerts, ending, questions |
 | `sources.js` | runtime | online stores, flyers, Mini marts |
-| `sweep.js` | runtime | one sweep: gather → identify → value → decide → write; the two judges (Mistral; Qwen on Workers AI for other sizes) |
+| `sweep.js` | runtime | one sweep: gather → identify → value → decide → write; the judge (Mistral) and the filing of other sizes for the PC judge |
+| `pcJudge.js` | both | the PC judge's model and effort (`PC_JUDGE`), its sets and votes (pure), the queue and the answers (runtime) |
 | `schedule.js` | runtime | rounds, index passes, flyer pass, leases |
 | `store.js` | runtime | D1 + memory stores for the 7 tables |
 | `push.js` | runtime | VAPID JWT, payload-free Web Push |
 | `api.js` | runtime | the routes in §13 |
+
+PC: `pc-reader/judge.mjs` (the loop), `judgeAsk.mjs` (one call through the Agent SDK), `install-judge-task.ps1` + `run-judge-hidden.vbs` (the task).
 
 App: `src/priceAlerts.js` (the tab and the dialog). Every engine call is in
 `src/brochure.js`. i18n keys use the `pa.` prefix.
@@ -557,14 +619,17 @@ App: `src/priceAlerts.js` (the tab and the dialog). Every engine call is in
   sizes that a rule cannot settle, 472 labelled by hand (51 the product, 411
   not, 10 unclear), two votes as the sweep asks:
   - `ministral-14b`: 20 found, 2 false deals (other brands "the same");
-  - Qwen 3.8 27B (Workers AI): 39 found, **0 wrong**;
-  - Claude Haiku 5.5 (Agent SDK on the PC): 47 found, 5 wrong, 1 a false deal.
-  It ships with Qwen and the prompt of rung 10 unchanged: 0 wrong yeses.
-  Replay of the first index after the migration (`replay-other-sizes.mjs`,
-  all 765 other sizes in the sweep's batches, 84 requests, 0 failed): 45
-  matches, 4 of them wrong (Puck slices, Amazon's Tenderina sandwich tuna);
-  with the form rule 41 (39 right, 2 unclear, 0 wrong), the 2 Tenderina
-  185 g deals among them.
+  - Qwen 3.8 27B (Workers AI): 39 found, 0 wrong (dropped: it costs money);
+  - Claude Haiku 5.5: 47 found, 5 wrong, 1 a false deal;
+  - Claude Opus 5.5: medium 28 found, high **30 found**, both **0 wrong**.
+  It ships with Opus high and the prompt of rung 10 unchanged.
+  Replay of the first index after the migration through the production path
+  (`replay-other-sizes.mjs`: all 765 other sizes in `judgeSets`' sets, asked
+  through the PC's own `judgeAsk.mjs`, decided by `decideSet`): 84 requests,
+  0 failed; 28 matches, **0 wrong**, the 2 Tenderina 185 g deals among them;
+  none of the 51 true listings rejected. 5 unsure listings at or under their
+  targets would be asked once (§7.5), none the product. (Qwen's replay: 45
+  matches, 4 wrong, all another form → the form rule.)
 - **Migration** `migrate-2026-12-08-price-alert-value.mjs`: generated SQL,
   rehearsed twice on node:sqlite (the second run must change nothing); run
   only after the engine deploy, with no lease held, away from the rounds.
@@ -577,3 +642,9 @@ App: `src/priceAlerts.js` (the tab and the dialog). Every engine call is in
 - Revert the app commit.
 - Watches created under v5 exist only in `price_alerts`. List them in the
   hand-off if a rollback happens.
+- **The PC judge (2026-12-08):** stop the task first (`Disable-ScheduledTask
+  -TaskPath SuperSearch -TaskName PriceAlertJudge`), then roll the Worker
+  back; `price_alert_judge_sets` can stay (an older Worker never reads it) or
+  be dropped after the rollback. Listings left `waiting` by it are asked again
+  by the older Worker's sweeps as before. The 2026-12-08 data migration has
+  its own `--back` SQL, which runs **before** any rollback past it.

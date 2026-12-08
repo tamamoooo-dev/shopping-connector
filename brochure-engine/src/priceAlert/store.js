@@ -2,6 +2,8 @@
 // D1 binds at most 100 parameters a statement: every multi-row write is one
 // statement per row inside db.batch(), chunked.
 
+import { SET_LEASE_MS, SET_MAX_AGE_MS, SET_MAX_TRIES } from './pcJudge.js';
+
 const BATCH = 50;
 const now = () => new Date().toISOString();
 const parse = (text, fallback = null) => {
@@ -40,6 +42,9 @@ const LISTING_COLUMNS = [
   'verdict', 'verdict_by', 'reason', 'reason_text', 'asked_at', 'first_seen_at', 'last_seen_at',
   'missing_rounds', 'in_stock',
 ];
+
+// The columns a judge's verdict owns (upsertListings keeps them from a racing sweep).
+const JUDGED_COLUMNS = ['verdict', 'verdict_by', 'reason', 'reason_text'];
 
 export function listingOut(row) {
   if (!row) return null;
@@ -86,6 +91,16 @@ function listingIn(watchId, r) {
     reason_text: r.reasonText ? String(r.reasonText).slice(0, 200) : null, asked_at: r.askedAt ?? null,
     first_seen_at: r.firstSeenAt ?? null, last_seen_at: r.lastSeenAt ?? null,
     missing_rounds: r.missingRounds ?? 0, in_stock: r.inStock == null ? null : (r.inStock ? 1 : 0),
+  };
+}
+
+// A set of other sizes filed for the judge on the owner's PC (pcJudge.js).
+export function judgeSetOut(row) {
+  if (!row) return null;
+  return {
+    id: row.id, watchId: row.watch_id, productHash: row.product_hash, priority: row.priority,
+    keys: parse(row.keys, []), body: parse(row.body, { requests: [], members: [] }), createdAt: row.created_at,
+    leaseUntil: row.lease_until || null, leaseToken: row.lease_token || null, tries: row.tries || 0,
   };
 }
 
@@ -184,6 +199,7 @@ export function createD1PriceAlertStore(db) {
         db.prepare('DELETE FROM price_alert_listings WHERE watch_id = ?').bind(id),
         db.prepare('DELETE FROM price_alert_events WHERE watch_id = ?').bind(id),
         db.prepare('DELETE FROM price_alert_runs WHERE watch_id = ?').bind(id),
+        db.prepare('DELETE FROM price_alert_judge_sets WHERE watch_id = ?').bind(id),
         db.prepare('DELETE FROM price_alerts WHERE id = ?').bind(id),
       ]);
     },
@@ -232,8 +248,13 @@ export function createD1PriceAlertStore(db) {
     },
     async upsertListings(watchId, rows) {
       const cols = LISTING_COLUMNS;
+      // A sweep that read a listing as waiting before the PC's verdict for it
+      // landed (pcJudge.js) never writes it back to waiting: a sweep writes
+      // waiting over a judge's verdict in that race only (a kept one is KEPT).
+      const keep = "excluded.verdict = 'waiting' AND price_alert_listings.verdict_by = 'judge'";
+      const set = (c) => (JUDGED_COLUMNS.includes(c) ? `${c}=CASE WHEN ${keep} THEN price_alert_listings.${c} ELSE excluded.${c} END` : `${c}=excluded.${c}`);
       const sql = `INSERT INTO price_alert_listings (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})
-        ON CONFLICT(watch_id, listing_key) DO UPDATE SET ${cols.filter((c) => !['watch_id', 'listing_key', 'first_seen_at'].includes(c)).map((c) => `${c}=excluded.${c}`).join(', ')}`;
+        ON CONFLICT(watch_id, listing_key) DO UPDATE SET ${cols.filter((c) => !['watch_id', 'listing_key', 'first_seen_at'].includes(c)).map(set).join(', ')}`;
       await batch(rows.map((r) => { const v = listingIn(watchId, r); return db.prepare(sql).bind(...cols.map((c) => v[c])); }));
     },
     async getListing(watchId, key) {
@@ -242,8 +263,62 @@ export function createD1PriceAlertStore(db) {
     // The judge's answers, asked again (the watch's ticks changed). The
     // owner's answers and the rules' are kept: rules run every sweep anyway.
     async resetJudged(watchId) {
-      await run(`UPDATE price_alert_listings SET verdict = 'waiting', verdict_by = NULL, reason = 'judge_waiting',
-          reason_text = NULL WHERE watch_id = ? AND verdict_by = 'judge'`, watchId);
+      await db.batch([
+        db.prepare(`UPDATE price_alert_listings SET verdict = 'waiting', verdict_by = NULL, reason = 'judge_waiting',
+          reason_text = NULL WHERE watch_id = ? AND verdict_by = 'judge'`).bind(watchId),
+        // Asked about the product before the change: filed again by the next sweep.
+        db.prepare('DELETE FROM price_alert_judge_sets WHERE watch_id = ?').bind(watchId),
+      ]);
+    },
+
+    // --- the judge for other sizes on the owner's PC (pcJudge.js)
+    async openJudgeKeys(watchId) {
+      const rows = await all('SELECT keys FROM price_alert_judge_sets WHERE watch_id = ?', watchId);
+      return new Set(rows.flatMap((r) => parse(r.keys, [])));
+    },
+    async addJudgeSets(watchId, productHash, sets, nowIso) {
+      await batch(sets.map((s) => db.prepare(`INSERT INTO price_alert_judge_sets
+          (id, watch_id, product_hash, priority, keys, body, created_at, tries) VALUES (?,?,?,?,?,?,?,0)`)
+        .bind(crypto.randomUUID(), watchId, productHash, s.priority, JSON.stringify(s.keys), JSON.stringify(s.body), nowIso)));
+    },
+    // Sets too old, or leased SET_MAX_TRIES times and never answered, are
+    // dropped (their listings stay waiting; the next sweep files them again).
+    async leaseJudgeSets(nowIso, { limit = 1, leaseMs = SET_LEASE_MS, maxTries = SET_MAX_TRIES, maxAgeMs = SET_MAX_AGE_MS } = {}) {
+      await run(`DELETE FROM price_alert_judge_sets WHERE created_at < ?
+          OR (tries >= ? AND (lease_until IS NULL OR lease_until <= ?))`,
+      new Date(Date.parse(nowIso) - maxAgeMs).toISOString(), maxTries, nowIso);
+      const rows = await all(`SELECT id FROM price_alert_judge_sets WHERE lease_until IS NULL OR lease_until <= ?
+          ORDER BY priority, created_at LIMIT ?`, nowIso, Math.max(1, Math.min(limit, 8)));
+      const until = new Date(Date.parse(nowIso) + leaseMs).toISOString();
+      const out = [];
+      for (const r of rows) {
+        const token = crypto.randomUUID();
+        const res = await run(`UPDATE price_alert_judge_sets SET lease_until = ?, lease_token = ?, tries = tries + 1
+            WHERE id = ? AND (lease_until IS NULL OR lease_until <= ?)`, until, token, r.id, nowIso);
+        if ((res?.meta?.changes || 0) > 0) out.push(judgeSetOut(await first('SELECT * FROM price_alert_judge_sets WHERE id = ?', r.id)));
+      }
+      return out;
+    },
+    async getJudgeSet(id) { return judgeSetOut(await first('SELECT * FROM price_alert_judge_sets WHERE id = ?', id)); },
+    async deleteJudgeSet(id) { await run('DELETE FROM price_alert_judge_sets WHERE id = ?', id); },
+    async releaseJudgeSet(id) { await run('UPDATE price_alert_judge_sets SET lease_until = NULL, lease_token = NULL WHERE id = ?', id); },
+    // Only a listing still waiting takes the verdict: the owner, a rule or a
+    // newer sweep may have decided it meanwhile. -> listings changed
+    async judgeListings(watchId, decisions) {
+      const sql = `UPDATE price_alert_listings SET verdict = ?, verdict_by = ?, reason = ?, reason_text = ?
+          WHERE watch_id = ? AND listing_key = ? AND verdict = 'waiting'`;
+      let changed = 0;
+      for (let i = 0; i < decisions.length; i += BATCH) {
+        const res = await db.batch(decisions.slice(i, i + BATCH).map((d) => db.prepare(sql)
+          .bind(d.verdict, d.by, d.reason, d.detail ? String(d.detail).slice(0, 200) : null, watchId, d.key)));
+        for (const r of res || []) changed += r?.meta?.changes || 0;
+      }
+      return changed;
+    },
+    async judgeQueueStats() {
+      const row = await first(`SELECT COUNT(*) AS sets, COALESCE(SUM(json_array_length(keys)), 0) AS listings,
+          MIN(created_at) AS oldest FROM price_alert_judge_sets`);
+      return { sets: row?.sets || 0, listings: row?.listings || 0, oldestAt: row?.oldest || null };
     },
     async forgetListings(watchId, beforeIso) {
       await run(`DELETE FROM price_alert_listings WHERE watch_id = ? AND last_seen_at < ?
@@ -414,6 +489,7 @@ export function createMemoryPriceAlertStore() {
   const meta = new Map();
   const push = new Map();
   const links = new Map();
+  const sets = new Map(); // the judge for other sizes (pcJudge.js)
   const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
   const lw = (id) => { if (!listings.has(id)) listings.set(id, new Map()); return listings.get(id); };
   return {
@@ -451,6 +527,7 @@ export function createMemoryPriceAlertStore() {
     },
     async deleteWatch(id) {
       watches.delete(id); listings.delete(id);
+      for (const [k, s] of sets) if (s.watchId === id) sets.delete(k);
       for (const [k, e] of events) if (e.watchId === id) events.delete(k);
       for (const [k, r] of runs) if (r.watchId === id) runs.delete(k);
     },
@@ -486,7 +563,9 @@ export function createMemoryPriceAlertStore() {
       const m = lw(watchId);
       for (const r of rows) {
         const prev = m.get(r.key);
-        m.set(r.key, { ...clone(r), watchId, firstSeenAt: prev?.firstSeenAt || r.firstSeenAt });
+        const keep = r.verdict === 'waiting' && prev?.verdictBy === 'judge'
+          ? { verdict: prev.verdict, verdictBy: prev.verdictBy, reason: prev.reason, reasonText: prev.reasonText } : {};
+        m.set(r.key, { ...clone(r), ...keep, watchId, firstSeenAt: prev?.firstSeenAt || r.firstSeenAt });
       }
     },
     async getListing(watchId, key) { return clone(lw(watchId).get(key)) || null; },
@@ -494,6 +573,47 @@ export function createMemoryPriceAlertStore() {
       for (const r of lw(watchId).values()) {
         if (r.verdictBy === 'judge') Object.assign(r, { verdict: 'waiting', verdictBy: null, reason: 'judge_waiting', reasonText: null });
       }
+      for (const [k, s] of sets) if (s.watchId === watchId) sets.delete(k);
+    },
+    async openJudgeKeys(watchId) {
+      return new Set([...sets.values()].filter((s) => s.watchId === watchId).flatMap((s) => s.keys));
+    },
+    async addJudgeSets(watchId, productHash, list, nowIso) {
+      for (const s of list) {
+        const id = `js${sets.size + 1}_${Math.random().toString(36).slice(2, 8)}`;
+        sets.set(id, { id, watchId, productHash, priority: s.priority, keys: clone(s.keys), body: clone(s.body), createdAt: nowIso, leaseUntil: null, leaseToken: null, tries: 0 });
+      }
+    },
+    async leaseJudgeSets(nowIso, { limit = 1, leaseMs = SET_LEASE_MS, maxTries = SET_MAX_TRIES, maxAgeMs = SET_MAX_AGE_MS } = {}) {
+      const oldest = new Date(Date.parse(nowIso) - maxAgeMs).toISOString();
+      for (const [k, s] of sets) {
+        if (s.createdAt < oldest || (s.tries >= maxTries && (!s.leaseUntil || s.leaseUntil <= nowIso))) sets.delete(k);
+      }
+      const free = [...sets.values()].filter((s) => !s.leaseUntil || s.leaseUntil <= nowIso)
+        .sort((a, b) => a.priority - b.priority || a.createdAt.localeCompare(b.createdAt)).slice(0, Math.max(1, Math.min(limit, 8)));
+      for (const s of free) {
+        s.leaseUntil = new Date(Date.parse(nowIso) + leaseMs).toISOString();
+        s.leaseToken = `t${Math.random()}`;
+        s.tries += 1;
+      }
+      return free.map(clone);
+    },
+    async getJudgeSet(id) { return clone(sets.get(id)) || null; },
+    async deleteJudgeSet(id) { sets.delete(id); },
+    async releaseJudgeSet(id) { const s = sets.get(id); if (s) { s.leaseUntil = null; s.leaseToken = null; } },
+    async judgeListings(watchId, decisions) {
+      let changed = 0;
+      for (const d of decisions) {
+        const r = lw(watchId).get(d.key);
+        if (!r || r.verdict !== 'waiting') continue;
+        Object.assign(r, { verdict: d.verdict, verdictBy: d.by, reason: d.reason, reasonText: d.detail ? String(d.detail).slice(0, 200) : null });
+        changed += 1;
+      }
+      return changed;
+    },
+    async judgeQueueStats() {
+      const all = [...sets.values()];
+      return { sets: all.length, listings: all.reduce((n, s) => n + s.keys.length, 0), oldestAt: all.map((s) => s.createdAt).sort()[0] || null };
     },
     async forgetListings(watchId, beforeIso) {
       const m = lw(watchId);

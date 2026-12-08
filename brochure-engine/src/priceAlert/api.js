@@ -2,7 +2,7 @@
 //
 // Every user route is scoped to ?profile=<id> (the app's per-browser profile):
 // a profile never sees or touches another's watches, events or devices.
-// Internal routes (run, index, ops) need the ingest secret.
+// Internal routes (run, index, ops, the PC judge) need the ingest secret.
 
 import { readObservation, BROWSER_STORES, MAX_OBSERVED } from '../watchObserve.js';
 import {
@@ -12,6 +12,8 @@ import { comparableItem, formatItem, readQuantity, referenceValue } from './quan
 import { sweepWatch } from './sweep.js';
 import { runPass, runRound, CHECK_NOW_GAP_MS } from './schedule.js';
 import { validSubscription, vapidPublicKey } from './push.js';
+import { PC_QUIET_MS, answerJudgeSet, judgeQueue } from './pcJudge.js';
+import { readClaudeAccount } from '../readerAccount.js';
 
 export const MAX_PER_PROFILE = 24;
 export const MAX_TOTAL = 90;
@@ -189,12 +191,34 @@ export async function handlePriceAlerts(request, url, ctx, env, json) {
   }
   if (path === '/price-alerts/ops' && method === 'GET') {
     if (!internal()) return json({ error: 'Unauthorized.' }, 401);
+    const pcSeenAt = await store.getMeta('judge_pc_seen');
     return json({
       watches: await store.countWatches(),
       runs: await store.recentRuns(20),
       flyerWatermark: await store.getMeta('flyer_watermark'),
       push: Boolean(vapidPublicKey(env)),
+      // The judge for other sizes on the owner's PC (pcJudge.js).
+      judge: {
+        ...(await store.judgeQueueStats()),
+        pcSeenAt,
+        pcOn: Boolean(pcSeenAt) && Date.now() - Date.parse(pcSeenAt) < PC_QUIET_MS,
+      },
     });
+  }
+
+  // --- the judge for other sizes on the owner's PC (pcJudge.js, pc-reader/judge.mjs) ---
+  // Asking is the heartbeat. With the ops Claude account switch off, no sets.
+  if (path === '/price-alerts/judge/queue' && method === 'GET') {
+    if (!internal()) return json({ error: 'Unauthorized.' }, 401);
+    const { account } = await readClaudeAccount(ctx.objectStore);
+    return json(await judgeQueue(ctx, { account, sets: Number(url.searchParams.get('sets')) }));
+  }
+  // { id, replies: [text | null, …] }: one reply per request of the set, in order.
+  if (path === '/price-alerts/judge/answers' && method === 'POST') {
+    if (!internal()) return json({ error: 'Unauthorized.' }, 401);
+    const payload = await body(request);
+    if (!payload?.id || !Array.isArray(payload.replies)) return json({ error: 'Body must be { id, replies }.' }, 400);
+    return json(await answerJudgeSet(ctx, { id: payload.id, replies: payload.replies.map((r) => (typeof r === 'string' ? r.slice(0, 40000) : null)) }));
   }
 
   // --- browser checks (Lulu, Carrefour; the owner's own Chrome, on request) ----------

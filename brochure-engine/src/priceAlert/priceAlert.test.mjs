@@ -7,7 +7,7 @@ import {
   basisOf, comparableItem, formatItem, plausibility, readQuantity, referenceValue, rowValue, valueOf,
 } from './quantity.js';
 import {
-  VERDICT, SIZES_JUDGE_MODEL, buildJudgeRequest, buildProduct, carryKey, combineVotes, conflictWith, judgeSizeOk, judgedVerdict,
+  VERDICT, buildJudgeRequest, buildProduct, carryKey, combineVotes, conflictWith, judgeSizeOk, judgedVerdict,
   legacyKey, listingKey, namesBrand, normalizeMatch, otherForm, parseJudgeReply, queriesFor, ruleVerdict, sharesProductWord, statedVariants,
   withoutOtherSizeJudge,
 } from './identity.js';
@@ -15,7 +15,10 @@ import {
   alertId, bestOf, decideRound, endedAlerts, endedQuestions, plausibilityOf, questionsFrom,
 } from './decide.js';
 import { createMemoryPriceAlertStore } from './store.js';
-import { createSizesJudge, sweepWatch, workersAiInputs } from './sweep.js';
+import { sizesJudgeMode, sweepWatch } from './sweep.js';
+import {
+  PC_JUDGE, SET_PRODUCTS, answerJudgeSet, decideSet, judgeQueue, judgeSets, productHash, votePlan,
+} from './pcJudge.js';
 import { flyerPass, minuteTick, runPass, runRound } from './schedule.js';
 import { eventItem, handlePriceAlerts, matchView } from './api.js';
 import { flyerEntry } from './sources.js';
@@ -494,9 +497,10 @@ function world() {
   eq([r2.alerted, w.seedPending, w.state.lastAlert?.kind], [[], false, 'seed'], 'the deal the judge settled later was there at creation: seeded, not alerted');
 }
 
-// Other sizes go to their own judge (2026-12-08, Qwen on Workers AI), two
-// votes, never the watched size's; a yes is a match valued per litre. With
-// no such judge (no AI binding) the rules alone decide, as before.
+// Other sizes go to their own judge (2026-12-08), two votes, never the
+// watched size's; a yes is a match valued per litre. Asked at once here
+// (`ctx.priceAlertSizesJudge`, as a replay asks); in production the PC
+// answers between sweeps (below). With neither the rules alone decide.
 {
   const twoLitre = { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 };
   const premium2 = { id: 'T8', name: 'Almarai Milk Premium 2L', price: 7 };
@@ -505,6 +509,7 @@ function world() {
     const { ctx, listings, calls } = world();
     listings.tamimi.push(twoLitre, premium2, sandwich2);
     const sized = { calls: 0, ids: [], products: [] };
+    if (!sizesJudge) ctx.priceAlertPcJudge = false;
     ctx.priceAlertSizesJudge = sizesJudge && (async (p, candidates) => {
       sized.calls += 1;
       sized.products.push(p);
@@ -534,30 +539,119 @@ function world() {
   const b = await run(null);
   eq([b.rows.get('T7').verdict, b.rows.get('T7').reason, b.rows.get('T7').reasonText], [VERDICT.REJECT, 'other_size', '2 L ≠ 1 L, another title'],
     'no judge for other sizes: another title stays out, as before');
+  eq([sizesJudgeMode({ priceAlertSizesJudge: async () => null }), sizesJudgeMode({ priceAlertStore: createMemoryPriceAlertStore() }),
+    sizesJudgeMode({ priceAlertStore: createMemoryPriceAlertStore(), priceAlertPcJudge: false }), sizesJudgeMode({ priceAlertStore: {} })],
+  ['now', 'pc', null, null], 'asked at once, filed for the PC, or neither');
 }
 
-// The judge for other sizes on Workers AI: Qwen, JSON mode, thinking off, the
-// very request of the judge for the watched size; a reply cut off is an error.
+// The judge for other sizes on the owner's PC (2026-12-08, pcJudge.js): the
+// sets, two votes over lanes in reverse, one judgement per store product.
 {
-  const seen = [];
-  const reply = (content, finish = 'stop') => ({ choices: [{ message: { content }, finish_reason: finish }] });
-  const ai = { async run(model, inputs) { seen.push({ model, inputs }); return reply('{"results":[{"i":1,"same":"yes","items":null,"itemSize":null,"why":"same milk"}]}'); } };
-  const judge = createSizesJudge({ priceAlertAi: ai });
-  const out = await judge(product, [{ store: 'tamimi', listing: { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 } }]);
-  eq(out.results[0]?.same, 'yes', 'the reply is read like the other judge’s');
-  eq([seen[0].model, seen[0].model, seen[0].inputs.response_format.type, seen[0].inputs.chat_template_kwargs.enable_thinking, seen[0].inputs.temperature],
-    [SIZES_JUDGE_MODEL, '@cf/qwen/qwen3.8-27b', 'json_object', false, 0], 'Qwen 3.8 27B in JSON mode, thinking off');
-  const asked = buildJudgeRequest(product, [{ store: 'tamimi', listing: { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 } }]);
-  eq(seen[0].inputs.messages, asked.messages, 'asked word for word what the judge for the watched size is asked');
-  ok(asked.messages[1].content.includes('Size per item: 1 L'), 'the watched size is stated; the code compares other sizes per litre');
-  eq(workersAiInputs({ messages: [], max_tokens: 200 }).max_completion_tokens, 600, 'room for the reply');
-  const cut = createSizesJudge({ priceAlertAi: { async run() { return reply('{"results":[', 'length'); } } });
-  let error = null;
-  try { await cut(product, [{ store: 'x', listing: { id: 'A', name: 'x' } }]); } catch (err) { error = err.message; }
-  eq(error, 'judge (sizes): reply cut off', 'a reply cut off is an error, never a verdict');
-  eq([createSizesJudge({}), createSizesJudge({ priceAlertAi: {} })], [null, null], 'no AI binding: no judge for other sizes');
-  eq(buildJudgeRequest(product, [{ store: 'x', listing: { id: 'A', name: 'x' } }]).messages[0].content.includes('PER ITEM across stores, in any pack size'), true,
-    "the watched size's judge is asked exactly as before");
+  const chosen = Array.from({ length: 45 }, (_, i) => i);
+  const plan = votePlan(chosen);
+  eq(plan.map((b) => [b.pass, b.batch.length]), [[0, 20], [0, 20], [0, 5], [1, 20], [1, 20], [1, 5]], 'two votes, batches of 20');
+  eq([0, 1].map((pass) => plan.filter((b) => b.pass === pass).flatMap((b) => b.batch).sort((x, y) => x - y)), [chosen, chosen], 'each listing once a vote');
+  ok(plan.filter((b) => b.pass === 1).every((b) => !plan.filter((x) => x.pass === 0).some((x) => JSON.stringify(x.batch) === JSON.stringify(b.batch))),
+    'the second vote meets other neighbours');
+  eq([productHash(product) === productHash({ ...product, queries: ['other'] }), productHash(product) === productHash({ ...product, match: { ...product.match, brand: false } })],
+    [true, false], 'a set is tied to what the judge is asked: the ticks, not the search words');
+  const cand = (id, price, extra = {}) => ({ store: 'tamimi', key: `on:tamimi:${id}`, listing: { id, name: `حليب المراعي كامل الدسم 2 لتر ${id}`, price }, assortment: null, ...extra });
+  const baseOf = (c) => `${c.store}|${String(c.listing.id).split('~v')[0]}`;
+  const list = [cand('A~v1', 8), cand('A~v2', 15, { listing: { id: 'A~v2', name: 'حليب المراعي كامل الدسم 2 لتر × 2', price: 15 } }),
+    ...Array.from({ length: SET_PRODUCTS }, (_, i) => cand(`P${i}`, 9))];
+  const sets = judgeSets(product, list, { baseOf, isDeal: (c) => c.listing.price <= 8 });
+  eq(sets.map((x) => [x.priority, x.body.members.length, x.body.requests.length, x.keys.length]), [[0, 60, 6, 61], [1, 1, 2, 1]],
+    'up to 60 store products a set (6 requests), a pack size decided with its product, the set with a deal first');
+  eq(sets[0].body.members[0].pack.map((p) => p.key), ['on:tamimi:A~v1', 'on:tamimi:A~v2'], 'the other pack size rides along, never asked');
+  const asked = buildJudgeRequest(product, list.slice(0, 1).map((c) => ({ store: c.store, listing: c.listing })));
+  eq(sets[0].body.requests[0].system, asked.messages[0].content, 'asked exactly as the judge for the watched size is asked');
+  ok(sets[0].body.requests[0].user.includes('Size per item: 1 L'), 'the watched size is stated; the code compares other sizes per litre');
+  eq(PC_JUDGE, { model: 'claude-opus-5-5', effort: 'high' }, 'Claude Opus 5.5 at effort high (measured 2026-12-08)');
+  // Replies → decisions: two yeses a match (the pack size too, its own count
+  // unread), a missing vote leaves the product waiting.
+  const body = { requests: [{ pass: 0, keys: ['k1', 'k2'] }, { pass: 1, keys: ['k2', 'k1'] }],
+    members: [{ key: 'k1', pack: [{ key: 'k1', listing: { id: 'k1', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 } }, { key: 'k1b', listing: { id: 'k1~v2', name: 'حليب المراعي كامل الدسم 2 لتر × 2', price: 15 } }] },
+      { key: 'k2', pack: [{ key: 'k2', listing: { id: 'k2', name: 'Almarai Milk For Sandwich 2L', price: 7 } }] }] };
+  const yes = (n) => JSON.stringify({ results: Array.from({ length: n }, (_, i) => ({ i: i + 1, same: 'yes', items: null, itemSize: null, why: 'same' })) });
+  eq(decideSet(body, product, [yes(2), yes(2)]).map((d) => [d.key, d.verdict, d.reason]),
+    [['k1', 'match', 'judge_yes'], ['k1b', 'match', 'judge_yes'], ['k2', 'unsure', 'judge_unsure']], 'two yeses: a match; sandwich, which the name does not say, stops at unsure');
+  eq(decideSet(body, product, [yes(2), null]), [], 'one vote: nothing decided');
+  eq(decideSet(body, product, ['not json', yes(2)]), [], 'a reply that cannot be read is no vote');
+}
+
+// One other size's life with the PC: filed by a sweep and left waiting, handed
+// out once, answered, applied, and the watch alerts on its next minute tick.
+{
+  const twoLitre = { id: 'T7', name: 'حليب المراعي كامل الدسم 2 لتر', price: 8 };
+  const premium2 = { id: 'T8', name: 'Almarai Milk Premium 2L', price: 7 };
+  const sandwich2 = { id: 'T9', name: 'Almarai Milk For Sandwich 2L', price: 7 };
+  const { ctx, listings, calls } = world();
+  listings.tamimi.push(twoLitre, premium2, sandwich2);
+  const store = ctx.priceAlertStore;
+  await store.createWatch({ id: 'wq', profileId: PROFILE_A, createdAt: '2026-12-08T04:00:00Z', product, targetEach: 4.2 });
+  await store.updateWatch('wq', { seedPending: false, indexState: 'ready', indexDueAt: '2026-12-15T04:00:00Z' });
+  const rows = async () => new Map((await store.listListings('wq')).map((r) => [r.listingId, r]));
+  const r1 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', stores: ['tamimi'], now: new Date('2026-12-08T05:00:00Z') });
+  let m = await rows();
+  eq(['T7', 'T8', 'T9'].map((id) => m.get(id).verdict), ['waiting', 'waiting', 'waiting'], 'other sizes wait for the PC');
+  ok(['T7', 'T8', 'T9'].every((id) => !calls.judged.includes(id)), "the watched size's judge never sees another size");
+  eq([r1.counts.filed, r1.counts.waiting, r1.alerted], [3, 3, []], 'filed: three listings; nothing alerted yet');
+  eq([(await store.judgeQueueStats()).sets, (await store.judgeQueueStats()).listings], [1, 3], 'one set');
+  const r2 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', stores: ['tamimi'], now: new Date('2026-12-08T05:05:00Z') });
+  eq([r2.counts.filed, (await store.judgeQueueStats()).sets], [0, 1], 'a listing already filed is not filed again');
+  eq((await judgeQueue(ctx, { account: 'off', sets: 2, now: new Date('2026-12-08T05:06:00Z') })).sets, [], 'Claude switched off on ops: nothing handed out');
+  const q = await judgeQueue(ctx, { account: 'main', sets: 2, now: new Date('2026-12-08T05:06:00Z') });
+  eq([q.model, q.effort, q.sets.length, q.sets[0].requests.length, q.waiting.listings], ['claude-opus-5-5', 'high', 1, 2, 3], 'the PC gets the set: two votes');
+  eq((await judgeQueue(ctx, { account: 'main', sets: 2, now: new Date('2026-12-08T05:07:00Z') })).sets, [], 'a set handed out is not handed out again while leased');
+  eq(await store.getMeta('judge_pc_seen'), '2026-12-08T05:07:00.000Z', 'asking is the heartbeat');
+  const set = await store.getJudgeSet(q.sets[0].id);
+  const say = { T7: 'yes', T8: 'no', T9: 'yes' };
+  const idOf = new Map([twoLitre, premium2, sandwich2].map((l) => [listingKey('online', 'tamimi', l), l.id]));
+  const replies = set.body.requests.map((r) => JSON.stringify({ results: r.keys.map((k, i) => ({ i: i + 1, same: say[idOf.get(k)], items: null, itemSize: null, why: 't' })) }));
+  eq((await answerJudgeSet(ctx, { id: set.id, replies: [null, null] })).status, 'retry', 'replies that decide nothing: back in the queue');
+  const out = await answerJudgeSet(ctx, { id: set.id, replies }, { now: new Date('2026-12-08T05:08:00Z') });
+  eq([out.status, out.applied, out.verdicts], ['ok', 3, { match: 1, reject: 1, unsure: 1 }], 'applied');
+  m = await rows();
+  eq([['T7', 'T8', 'T9'].map((id) => [m.get(id).verdict, m.get(id).verdictBy, m.get(id).reason]), m.get('T7').value],
+    [[['match', 'judge', 'judge_yes'], ['reject', 'judge', 'judge_no'], ['unsure', 'judge', 'judge_unsure']], 4], 'a match at 4.00 a litre, a no, and sandwich unsure');
+  eq([(await store.judgeQueueStats()).sets, (await store.getWatch('wq')).flyerDueAt], [0, '2026-12-08T05:08:00.000Z'], 'the set is done; the watch decides again on the next tick');
+  eq((await answerJudgeSet(ctx, { id: set.id, replies })).status, 'gone', 'a set answered twice is applied once');
+  // A sweep that read T7 as waiting before the verdict landed writes it back: the verdict holds.
+  await store.upsertListings('wq', [{ ...m.get('T7'), verdict: 'waiting', verdictBy: null, reason: 'judge_waiting', reasonText: null, price: 7.9 }]);
+  eq([(await store.getListing('wq', m.get('T7').key)).verdict, (await store.getListing('wq', m.get('T7').key)).price], ['match', 7.9], 'a racing sweep keeps the verdict and brings its price');
+  const [pass] = await store.claimPasses('2026-12-08T05:09:00.000Z', { limit: 2 });
+  eq(pass?.mode, 'flyers', 'a flyers pass: no store asked');
+  const r3 = await runPass(ctx, {}, pass, { now: new Date('2026-12-08T05:09:00Z') });
+  const alert = (await store.listEvents(PROFILE_A)).find((e) => e.watchId === 'wq' && e.kind === 'target');
+  eq([r3.alerted.length, alert?.listingKey, alert?.value], [1, m.get('T7').key, 3.95], 'the 2 L (7.90 by then: 3.95 a litre) alerts a minute after the PC answered');
+  const r4 = await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', stores: ['tamimi'], now: new Date('2026-12-08T07:00:00Z') });
+  m = await rows();
+  eq([r4.counts.filed, m.get('T7').verdict, m.get('T7').reason], [0, 'match', 'kept'], 'the next round keeps the verdict: never asked again');
+  // A set asked about the product before the owner changed its ticks is dropped.
+  listings.tamimi.push({ id: 'T10', name: 'حليب المراعي كامل الدسم 1.5 لتر', price: 6.5 });
+  await sweepWatch(ctx, await store.getWatch('wq'), { mode: 'round', stores: ['tamimi'], now: new Date('2026-12-08T08:00:00Z') });
+  const [late] = (await judgeQueue(ctx, { account: 'main', sets: 1, now: new Date('2026-12-08T08:01:00Z') })).sets;
+  await store.updateWatch('wq', { productJson: JSON.stringify({ ...product, match: { ...product.match, brand: false } }) });
+  eq((await answerJudgeSet(ctx, { id: late.id, replies: late.requests.map(() => yes(1)) })).status, 'dropped', 'the ticks changed since: dropped, never applied');
+  eq((await rows()).get('T10').verdict, 'waiting', 'and the listing waits for the next sweep');
+  function yes(n) { return JSON.stringify({ results: Array.from({ length: n }, (_, i) => ({ i: i + 1, same: 'yes', items: null, itemSize: null, why: 'same' })) }); }
+}
+
+// The PC's routes need the ingest secret.
+{
+  const { ctx } = world();
+  const call = async (path, init = {}) => {
+    const req = new Request(`https://x.test${path}`, init);
+    const res = await handlePriceAlerts(req, new URL(req.url), ctx, {}, (b, status = 200) => new Response(JSON.stringify(b), { status }));
+    return [res.status, await res.json()];
+  };
+  eq((await call('/price-alerts/judge/queue?sets=2'))[0], 401, 'no secret: no queue');
+  eq((await call('/price-alerts/judge/answers', { method: 'POST', body: '{}' }))[0], 401, 'no secret: no answers');
+  const [status, q] = await call('/price-alerts/judge/queue?sets=2', { headers: { 'X-Ingest-Secret': 'secret' } });
+  eq([status, q.account, q.model, q.sets], [200, 'main', 'claude-opus-5-5', []], 'with the secret: the queue, the account switch, the model');
+  eq((await call('/price-alerts/judge/answers', { method: 'POST', headers: { 'X-Ingest-Secret': 'secret' }, body: '{"id":"x"}' }))[0], 400, 'answers need replies');
+  const [, ops] = await call('/price-alerts/ops', { headers: { 'X-Ingest-Secret': 'secret' } });
+  eq([ops.judge.sets, ops.judge.pcOn], [0, true], 'ops: the queue and whether the PC asked lately');
 }
 
 const flyerRow = (id, price) => ({

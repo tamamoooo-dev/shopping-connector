@@ -13,7 +13,8 @@ PRICE-ALERT.md §1, §3.1, §5.2 (rung 8b), §6, §6.1.
   freshness, medium, oil), size ☐.
 - Another size matches by a rule (the same title apart from the size,
   agreement of brand and words, a barcode), by the owner, or by the judge for
-  other sizes: Qwen 3.8 27B on Workers AI, added the same day (below). Without
+  other sizes: Claude Opus 5.5 at effort high on the owner's PC, added the
+  same day (below; Qwen on Workers AI was built first and dropped). Without
   that judge, the brand ticked keeps another title out, as first built.
 - A reference with no brand the engine can read: a listing naming a known
   brand the reference does not name is another brand.
@@ -70,7 +71,11 @@ pairs, 0 false conflicts, 0 false "other product".
 
 The owner: "add ai either Claude through sdk or qwen in cloudflare". Three AIs
 were asked about the live watches' other sizes, the request of rung 10 word for
-word, in batches of 20 with two votes, as the sweep asks.
+word, in batches of 20 with two votes, as the sweep asks. Qwen was chosen and
+built first; then the owner: "no i prefer sdk you can use opus 5.5 medium /
+high then pick one qwen cost real money so i do not want to use it since i
+have claude subscription". Claude Opus 5.5 was measured at both efforts and
+**high ships**, on the owner's PC (PRICE-ALERT.md §5.2 rung 10b, §8.4).
 
 **The set** (`other-sizes.mjs`, the export above): 827 listings of another size
 that no rule settles; 765 the sweep would ask (62 name none of the product's
@@ -83,13 +88,17 @@ Hilal, Marvello, Almarai mozzarella not said to be shredded).
 | `judge-other-sizes.mjs` | found (of 51) | wrong yes | false deals | unclear called yes | unsure | half the replies in | slowest |
 |---|---|---|---|---|---|---|---|
 | `ministral-14b` (today's judge) | 20 | 2 | 2 | 3/10 | 60 | 8.5 s | 27 s |
-| **Qwen 3.8 27B**, Workers AI | **39** | **0** | **0** | 4/10 | 14 | 12.6 s | 40 s |
+| Qwen 3.8 27B, Workers AI | 39 | 0 | 0 | 4/10 | 14 | 12.6 s | 40 s |
 | Qwen, "any size" wording | 40 | 0 | 0 | 4/10 | 29 | 12.6 s | 56 s |
 | Claude Haiku 5.5, Agent SDK | 47 | 5 | 1 | 5/10 | 34 | 13.4 s | 22 s |
 | Haiku, "any size" wording | 42 | 1 | 1 | 5/10 | 49 | 14.0 s | 23 s |
+| Claude Opus 5.5, effort medium | 28 | 0 | 0 | 0/10 | 52 | 11.8 s | 21 s |
+| **Claude Opus 5.5, effort high** | **30** | **0** | **0** | 2/10 | 43 | 12.0 s | 20 s |
 
 On the 434 of the 472 that the sweep would ask: the same found and wrong (at
-most one unsure fewer). No run failed a call (56 each).
+most one unsure fewer). No run failed a call (56 each). Opus cannot answer
+without thinking: `effort` sets how much (adaptive thinking). Both Opus runs
+used 157,120 tokens in; out 54,022 (medium) and 59,517 (high).
 
 - `ministral-14b` called Peanut Butter & Co and Rana "the same" as Nature Land
   peanut butter and pizza sauce, both under their targets.
@@ -103,10 +112,24 @@ most one unsure fewer). No run failed a call (56 each).
   Peanut Butter & Co the watched Nature Land peanut butter ("same brand and
   type"), and only the other vote stopped it (wrong yes on one vote: 2 and 4
   with rung 10's wording, 8 and 6 with this one). Dropped.
-- **Chosen: Qwen with rung 10's request unchanged.** It runs in the Worker (no
-  PC, no key): ~200 neurons a request (1,600 tokens in, 480 out).
+- Qwen with rung 10's request unchanged was chosen first: it runs in the
+  Worker (no PC, no key), ~200 neurons a request (1,600 tokens in, 480 out),
+  but Workers AI is billed beyond 10,000 neurons a day.
+- **Chosen in the end: Claude Opus 5.5 at effort high** on the owner's Claude
+  plan through the Agent SDK (no bill per call). Both efforts made **no wrong
+  yes and no false deal**, and both found the two Tenderina 185 g deals. High
+  found 2 more of the 51 (30 against 28) and left 9 fewer unsure, at the same
+  speed (12.0 s against 11.8 s half the replies) for about 10% more output.
+  Its 2 unclear yeses are fresh Nadec 800 ml and 2.85 L on the long-life
+  watch, at 7.50 and 5.79 a litre against a target of 4.17: no deal.
+- What high leaves out (21 of 51, none at or under its target) is caution,
+  not mistakes: the Tenderina in sunflower oil on the soft-tuna watch (5,
+  "reference medium unstated") and Puck mozzarella shredded, creamy or
+  analogue on the plain Puck watch (16, "reference form unstated"; 2 noes on
+  the creamy spread). Every one is "unsure" or "no", never a yes on another
+  product, and the owner can still say yes.
 
-What Qwen leaves out (12 of 51, none near its target): the Tenderina in
+What Qwen left out (12 of 51, none near its target): the Tenderina in
 sunflower oil on the soft-tuna watch ("sunflower oil variant", two noes), Puck
 creamy mozzarella ("creamy variant", two noes) and analogue mozzarella
 (unsure), and four UHT Nadec packs whose titles do not say long-life (unsure).
@@ -124,7 +147,32 @@ sunflower-oil watch, 35.11 a kilo for two and 54.00 for one, against a
 target of 75.00. After the migration the first index pass seeds them (shown,
 not pushed).
 
-**Replay of the first index after the migration** (`replay-other-sizes.mjs`):
+**Replay of the first index after the migration, Opus high**
+(`replay-other-sizes.mjs`, the production path): all 765 other sizes the
+sweep would file, in its order, in the sets `judgeSets` makes (18 sets of at
+most 60 store products, two votes), each request asked through
+`pc-reader/judgeAsk.mjs` exactly as the PC asks it (Opus 5.5, effort high,
+the Claude 60 account) and decided by `decideSet`. 84 requests, 0 failed;
+half the replies in 13.1 s, nine in ten within 18.3 s, the slowest 24.9 s;
+243,082 tokens in and 92,403 out (about $2.85 at API prices; on the plan, no
+bill), about 6 minutes at 3 requests at a time.
+
+- 28 matches, every one labelled the product: **0 wrong**, 0 unlabelled.
+  Among them the 2 Tenderina 185 g deals at Danube (54.00 and 35.11 a kilo
+  against 75.00), which the first pass after the migration seeds (shown, not
+  pushed).
+- 65 unsure (23 of the 51 true listings, the 10 unclear, 18 not the product,
+  14 unlabelled), 672 rejected (none of the 51 true listings), 0 left
+  waiting.
+- Unsure, at or under the target and naming the watched brand, so asked once
+  each (§7.5): 5, none the product. Four on the 80 g sunflower watch, all
+  185 g: the Goody Tenderina sandwich tuna at Noon (62.16 a kilo) and Tamimi
+  (45.95), Goody shredded tuna at Panda (28.81), Goody light tuna 48 × 185 g
+  at Panda (42.79); and Tamimi's "ALMARAI CHEESE" 480 g (31.23 against
+  31.76). Qwen left 1 of them (the cheese): it said no where Opus says
+  unsure. The owner answers each once; none is asked again.
+
+**The first replay, Qwen** (the replay script as it was in `5f513d7`):
 all 765 other sizes the sweep would ask, in its order and batches (possible
 deals first, 60 a pass, two votes), through `createSizesJudge` itself with
 Workers AI over REST in place of the binding. 84 requests, 0 failed, 18,317
@@ -142,16 +190,19 @@ request; the largest watch (319) took 6 of its 8 passes.
   and no right one: 41 matches remain, 39 right and 2 unclear (fresh Nadec
   2.85 L, Marvello mozzarella), **0 wrong**, both Tenderina 185 g deals among
   them. On the benchmark it stops no right yes. These numbers are the
-  replay's votes with the rule applied; the script now applies it itself.
+  replay's votes with the rule applied; the code applies it itself.
 - Unsure and under the target, so possibly asked: one listing, Tamimi's
   "ALMARAI CHEESE" 480 g at 31.23 a kilo on the Almarai shredded mozzarella
   watch (31.76).
 
 Re-run: `DIR=<export> node other-sizes.mjs`; label it outside the repo
-(`$DIR/bench.json`); `MODEL=qwen PROMPT=v5 CF_ACCOUNT_ID=… CF_API_TOKEN=…
-DIR=<export> node judge-other-sizes.mjs`; `DIR=<export> node score.mjs
-out-qwen-v5.json`. `DRY=1` prints the first request instead of asking. The
-replay: `CF_ACCOUNT_ID=… CF_API_TOKEN=… DIR=<export> node replay-other-sizes.mjs`.
+(`$DIR/bench.json`); `MODEL=opus EFFORT=high ACCOUNT=main DIR=<export> node
+judge-other-sizes.mjs` (or `MODEL=qwen PROMPT=v5 CF_ACCOUNT_ID=… CF_API_TOKEN=…`);
+`DIR=<export> node score.mjs out-opus-high-v5.json`. `DRY=1` prints the
+first request instead of asking. The replay: `ACCOUNT=main DIR=<export> node
+replay-other-sizes.mjs` (`DRY=1` counts the sets and requests). Every Claude
+run uses the owner's plan: run it on Claude 60 (`ACCOUNT=main`), never on
+his own Claude 50 unasked.
 
 ## Migration (`migrate-2026-12-08-price-alert-value.mjs`)
 
@@ -166,6 +217,13 @@ replay: `CF_ACCOUNT_ID=… CF_API_TOKEN=… DIR=<export> node replay-other-sizes
 
 ## Tests
 
-`npm test`: 127 files pass; `priceAlert.test.mjs`: 266 checks pass (239
-before the judge for other sizes). One request through the AI binding itself
-(wrangler's platform proxy): read like the REST replies, 3 s for 3 listings.
+`npm test`: 127 files pass; `priceAlert.test.mjs`: 296 checks pass (239
+before the judge for other sizes, 266 with Qwen). The PC judge is tested end
+to end on the memory store: an other size filed and waiting, not filed twice,
+nothing handed out with the switch Off, leased once, the heartbeat, a set
+with no usable reply back in the queue, the answer applied (a match, a no, a
+sandwich unsure), the watch made flyer-due, a second answer finding the set
+gone, a racing sweep keeping the verdict, the flyer pass alerting, the next
+round keeping it, a changed product dropping the set, and the routes' secret.
+The judge table's SQL (`migrate-2026-12-08-price-alert-judge.sql`) and the D1
+store's statements were rehearsed on node:sqlite (16 checks).

@@ -24,8 +24,7 @@ export const MAX_QUERIES = 4;
 export const JUDGE_BATCH = 20;
 export const MAX_JUDGED_PER_SWEEP = 60;
 export const JUDGE_MODEL = 'ministral-14b-2512';
-// Other sizes (2026-12-08): Qwen on Workers AI; see sweep.js createSizesJudge.
-export const SIZES_JUDGE_MODEL = '@cf/qwen/qwen3.8-27b';
+// Other sizes (2026-12-08): Claude Opus 5.5 on the owner's PC; see pcJudge.js.
 
 export const VERDICT = Object.freeze({
   MATCH: 'match',
@@ -715,8 +714,9 @@ export function ruleVerdict(entry, product, { kept = null, barcodes = null } = {
   }
   // Another size, compared by its value per kg, litre or piece (2026-12-08).
   // Once it names a word of the product beyond the brand it goes to the
-  // judge for other sizes (`otherSize`; sweep.js), a stronger model than the
-  // one for the watched size: asked about other sizes, ministral-14b called
+  // judge for other sizes (`otherSize`; pcJudge.js: Claude Opus 5.5 on the
+  // owner's PC), a stronger model than the one for the watched size: asked
+  // about other sizes, ministral-14b called
   // other brands and other products "the same" (dry run 2026-12-08: almost
   // every such yes was wrong). A sweep with no such judge leaves it to the
   // rules above with the brand ticked ("another title"), and to the judge
@@ -927,11 +927,12 @@ export function judgeSizeOk(item, product, { own = null } = {}) {
 }
 
 // Words that name another form of a product (2026-12-08). Replaying the first
-// index after the migration, the judge for other sizes called Puck mozzarella
-// slices the watched Puck mozzarella and two Amazon "Tenderina sandwich tuna"
-// titles the Tenderina in sunflower oil, while the same listings at other
-// stores got two noes. A yes for another size whose title says one of these
-// and the watched name does not stops at unsure: the owner decides.
+// index after the migration, Qwen (the first judge for other sizes measured)
+// called Puck mozzarella slices the watched Puck mozzarella and two Amazon
+// "Tenderina sandwich tuna" titles the Tenderina in sunflower oil, while the
+// same listings at other stores got two noes. Kept for any judge: a yes for
+// another size whose title says one of these and the watched name does not
+// stops at unsure, and the owner decides.
 const FORM_STEMS = Object.freeze({
   slices: ['شرائح', 'شرايح', 'شريحه', 'slice'],
   sandwich: ['ساندوتش', 'ساندويتش', 'ساندويش', 'سندويتش', 'سندويش', 'سندوتش', 'sandwich'],

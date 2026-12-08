@@ -7,10 +7,11 @@
 import { MISTRAL_URL, postMistral } from '../offers/enrich.js';
 import { createKeyChain, MISTRAL_POOL_DEFINITIONS, withFailover } from '../offers/mistralKeys.js';
 import {
-  JUDGE_BATCH, MAX_JUDGED_PER_SWEEP, SIZES_JUDGE_MODEL, VERDICT, barcodesOf, buildJudgeRequest, carryKey, combineVotes,
+  JUDGE_BATCH, MAX_JUDGED_PER_SWEEP, VERDICT, barcodesOf, buildJudgeRequest, carryKey, combineVotes,
   REASON, judgeSizeOk, judgedVerdict, legacyKey, listingKey, parseJudgeReply, ruleVerdict, siblingBarcode, tokenOverlap,
   withoutOtherSizeJudge,
 } from './identity.js';
+import { judgeSets, productHash, votePlan } from './pcJudge.js';
 import {
   comparableItem, formatItem, listingText, readQuantity, referenceValue, rowValue, sameItemSize, sizeText, statedPack, valueOf,
 } from './quantity.js';
@@ -24,12 +25,8 @@ export const JUDGE_TIMEOUT_MS = 45 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 export const QUESTIONS_PER_SWEEP = 3;
 const JUDGE_BATCHES = { index: 3, round: 1, flyers: 1, observe: 1 };
-// Other sizes (2026-12-08): a batch of 20 is ~200 neurons a vote on Workers AI;
-// Qwen took 13 s for half its replies, at most 56 s (benchmark), hence its own
-// time limit. A first index after the 2026-12-08 migration finds up to ~320
-// other sizes on one watch: 60 a pass clears that in 6 of its 8 passes.
+// Other sizes asked at once (`ctx.priceAlertSizesJudge`: tests, replays).
 const SIZES_JUDGE_BATCHES = { index: 3, round: 1, flyers: 1, observe: 1 };
-export const SIZES_JUDGE_TIMEOUT_MS = 90 * 1000;
 const REFRESH_SEEN_MS = 24 * 60 * 60 * 1000;
 const CONFLICT_REASONS = new Set(['other_brand', 'conflict', 'flavour', 'bundle']);
 
@@ -51,45 +48,18 @@ export function createJudge(ctx, { fetchImpl = fetch } = {}) {
   };
 }
 
-// The judge for other sizes (2026-12-08, owner: "add ai either Claude through
-// sdk or qwen in cloudflare"): Qwen on Workers AI through the Worker's AI binding
-// (no key), asked exactly what the judge for the watched size is asked; the
-// code compares the sizes per kg, litre or piece. Benchmark: 0 wrong yeses
-// where ministral-14b gave 2 false deals. `ctx.priceAlertSizesJudge`
-// overrides (tests, benchmark); with no binding there is none
-// (withoutOtherSizeJudge).
-export function createSizesJudge(ctx) {
-  if (ctx.priceAlertSizesJudge !== undefined) return ctx.priceAlertSizesJudge;
-  const ai = ctx.priceAlertAi;
-  if (typeof ai?.run !== 'function') return null;
-  return async (product, candidates) => {
-    const body = buildJudgeRequest(product, candidates, { model: SIZES_JUDGE_MODEL });
-    const result = await withTimeout(ai.run(SIZES_JUDGE_MODEL, workersAiInputs(body)), SIZES_JUDGE_TIMEOUT_MS, 'judge (sizes) timed out');
-    const choice = result?.choices?.[0];
-    if (choice?.finish_reason === 'length') throw new Error('judge (sizes): reply cut off');
-    const content = choice?.message?.content ?? result?.response ?? null;
-    return parseJudgeReply(typeof content === 'string' ? content : JSON.stringify(content), candidates.length);
-  };
-}
-
-// A judge request as Workers AI's chat models take it: JSON mode, thinking off
-// (it answers in ~13 s a batch of 20; measured 2026-12-08).
-export function workersAiInputs(body) {
-  return {
-    messages: body.messages,
-    response_format: { type: 'json_object' },
-    chat_template_kwargs: { enable_thinking: false },
-    max_completion_tokens: body.max_tokens + 400,
-    temperature: 0,
-  };
-}
-
-function withTimeout(promise, ms, message) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); }),
-  ]).finally(() => clearTimeout(timer));
+// The judge for other sizes (2026-12-08, owner: "no i prefer sdk you can use
+// opus 5.5 medium / high then pick one qwen cost real money so i do not want
+// to use it since i have claude subscription"): Claude Opus 5.5 on the owner's
+// PC, on his Claude plan (pcJudge.js). A sweep files other sizes for it and
+// leaves them waiting; its answers come back between sweeps. Asked at once
+// only when `ctx.priceAlertSizesJudge` is a function (tests, replays). With
+// no queue (a store without one, `ctx.priceAlertPcJudge === false`) there
+// is none: withoutOtherSizeJudge.
+export function sizesJudgeMode(ctx) {
+  if (typeof ctx.priceAlertSizesJudge === 'function') return 'now';
+  if (ctx.priceAlertPcJudge !== false && typeof ctx.priceAlertStore?.addJudgeSets === 'function') return 'pc';
+  return null;
 }
 
 // Barcodes with SETTLED identity: the product's, the anchor's, the owner's.
@@ -224,11 +194,14 @@ export async function sweepWatch(ctx, watch, {
 
   // 5. The judges: possible deals first, one judgement per product (a store's
   // pack sizes of one product share it), two votes each. The watched size
-  // goes to `judge`; another size to the judge for other sizes (2026-12-08),
-  // and with none it is left as the rules alone would have it.
+  // goes to `judge`; another size to the judge for other sizes (2026-12-08):
+  // filed for the PC (it waits until the PC answers), or asked at once
+  // (tests, replays), and with neither it is left as the rules alone would
+  // have it.
   const judge = createJudge(ctx);
-  const sizesJudge = createSizesJudge(ctx);
-  if (!sizesJudge) {
+  const sizesMode = sizesJudgeMode(ctx);
+  const sizesJudge = sizesMode === 'now' ? ctx.priceAlertSizesJudge : null;
+  if (!sizesMode) {
     for (const c of [...toJudge]) {
       if (!c.otherSize) continue;
       const d = withoutOtherSizeJudge(c.listing, product);
@@ -243,7 +216,7 @@ export async function sweepWatch(ctx, watch, {
   toJudge.sort((a, b) => { const x = rank(a); const y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
   const groups = [
     { name: 'judge', fn: judge, list: toJudge.filter((c) => !c.otherSize), batches: JUDGE_BATCHES[mode] || 1 },
-    { name: 'judge (sizes)', fn: sizesJudge, list: toJudge.filter((c) => c.otherSize), batches: SIZES_JUDGE_BATCHES[mode] || 1 },
+    { name: 'judge (sizes)', fn: sizesJudge, list: sizesJudge ? toJudge.filter((c) => c.otherSize) : [], batches: SIZES_JUDGE_BATCHES[mode] || 1 },
   ];
   const judged = [];
   let judgeCalls = 0;
@@ -258,14 +231,7 @@ export async function sweepWatch(ctx, watch, {
     }
     const chosen = products.slice(0, group.fn ? Math.min(MAX_JUDGED_PER_SWEEP, JUDGE_BATCH * group.batches) : 0);
     judged.push(...chosen);
-    const lanes = Math.ceil(chosen.length / JUDGE_BATCH);
-    const second = [];
-    for (let lane = 0; lane < lanes; lane += 1) for (let i = lane; i < chosen.length; i += lanes) second.push(chosen[i]);
-    second.reverse();
-    const batches = [];
-    for (const [pass, list] of [chosen, second].entries()) {
-      for (let i = 0; i < list.length; i += JUDGE_BATCH) batches.push({ pass, batch: list.slice(i, i + JUDGE_BATCH) });
-    }
+    const batches = votePlan(chosen);
     const votes = new Map(chosen.map((c) => [c.key, [null, null]]));
     await Promise.all(batches.map(async ({ pass, batch }) => {
       try {
@@ -285,6 +251,20 @@ export async function sweepWatch(ctx, watch, {
       }
     }
   }));
+  // Other sizes for the PC: every one not in a set already, filed in step 9
+  // once its row exists. A queue that fails leaves them waiting (filed again
+  // by a later sweep).
+  let pcSets = [];
+  let pcError = null;
+  if (sizesMode === 'pc') {
+    try {
+      const open = await ctx.priceAlertStore.openJudgeKeys(watch.id);
+      const list = toJudge.filter((c) => c.otherSize && !open.has(c.key));
+      pcSets = judgeSets({ ...product, barcodes: barcodes.match }, list, { baseOf, isDeal: (c) => rank(c)[0] === 0 });
+    } catch (err) {
+      pcError = err;
+    }
+  }
   for (const c of toJudge) if (!decided.has(c.key)) decided.set(c.key, judgedVerdict(c.listing, product, null));
 
   // The same maker's other item (another barcode, one item, for a watch on
@@ -462,8 +442,18 @@ export async function sweepWatch(ctx, watch, {
   await ctx.priceAlertStore.forgetListings(watch.id, new Date(now.getTime() - FORGET_AFTER_MS).toISOString());
   const inserted = events.length ? await ctx.priceAlertStore.insertEvents(events) : [];
   if (ended.length) await ctx.priceAlertStore.endEvents(ended, nowIso);
+  if (pcSets.length) {
+    try {
+      await ctx.priceAlertStore.addJudgeSets(watch.id, productHash(product), pcSets, nowIso);
+    } catch (err) {
+      pcError = err;
+      pcSets = [];
+    }
+  }
+  if (pcError) notes.push(`judge (sizes): not filed: ${pcError?.message || String(pcError)}`.slice(0, 200));
+  const filed = pcSets.reduce((n, set) => n + set.keys.length, 0);
 
-  const counts = { seen: candidates.size, match: 0, reject: 0, unsure: 0, waiting: 0, judged: judged.length, judgeCalls, judgeErrors };
+  const counts = { seen: candidates.size, match: 0, reject: 0, unsure: 0, waiting: 0, judged: judged.length, judgeCalls, judgeErrors, filed };
   for (const r of rows) if (r.current !== false && seenKeys.has(r.key)) counts[r.verdict] = (counts[r.verdict] || 0) + 1;
   const prevStores = state.stores || {};
   const storeStates = { ...prevStores };

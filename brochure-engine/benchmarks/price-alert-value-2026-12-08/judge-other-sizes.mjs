@@ -1,12 +1,13 @@
 // The judge for other sizes (2026-12-08), step 2: the labelled other sizes
 // ($DIR/bench.json, made outside the repo from other-sizes.json) asked of one
 // AI in batches of 20, two votes, as the sweep asks.
-//   MODEL=mistral|qwen|gemma|haiku|sonnet  PROMPT=v5|value  [PAR=3] [LIMIT=n] [DRY=1]
-//   DIR=<export dir> node judge-other-sizes.mjs → $DIR/out-<model>-<prompt>.json
+//   MODEL=mistral|qwen|gemma|haiku|sonnet|opus  PROMPT=v5|value  [EFFORT=medium|high] [PAR=3] [LIMIT=n] [DRY=1]
+//   DIR=<export dir> node judge-other-sizes.mjs → $DIR/out-<model>[-<effort>]-<prompt>.json
 // mistral: the local keys (../value-watch-judge-2026-11-03/mistral.mjs).
 // qwen, gemma: Workers AI over REST; CF_ACCOUNT_ID and CF_API_TOKEN in the
 //   environment (`wrangler auth token`), never written anywhere.
-// haiku, sonnet: the Agent SDK of pc-reader on the owner's plan (ACCOUNT=main|backup).
+// haiku, sonnet, opus: the Agent SDK of pc-reader on the owner's plan (ACCOUNT=main|backup).
+// opus (Claude Opus 5.5) cannot think less than adaptive: EFFORT sets how much.
 // PROMPT=value: the dropped wording (told any size is the same product);
 // v5 is the request both judges get today.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -14,13 +15,13 @@ const ENGINE = new URL('../../', import.meta.url);
 const E = new URL('src/priceAlert/', ENGINE).href;
 const { buildJudgeRequest, combineVotes, normalizeMatch, parseJudgeReply, JUDGE_BATCH, JUDGE_MODEL } = await import(E + 'identity.js');
 const { basisOf, formatItem } = await import(E + 'quantity.js');
-const { workersAiInputs } = await import(E + 'sweep.js');
 const DIR = process.env.DIR;
 if (!DIR) throw new Error('DIR=<export dir> please');
 const MODEL = process.env.MODEL || 'qwen';
 const PROMPT = process.env.PROMPT || 'v5';
 const LIMIT = Number(process.env.LIMIT || 1e9);
 const PAR = Number(process.env.PAR || 3);
+const EFFORT = process.env.EFFORT || '';
 const bench = JSON.parse(readFileSync(`${DIR}/bench.json`, 'utf8')).slice(0, LIMIT);
 const watches = JSON.parse(readFileSync(`${DIR}/watches.json`, 'utf8'))[0].results;
 
@@ -58,6 +59,18 @@ async function askMistral(body) {
   return { text: r.content, usage: r.usage };
 }
 const CF = { qwen: '@cf/qwen/qwen3.8-27b', gemma: '@cf/google/gemma-4-26b-a4b-it' };
+// A judge request as Workers AI's chat models take it: JSON mode, thinking off.
+// (The engine no longer calls Workers AI: Qwen costs money, so the owner chose
+// Claude on his plan; this stays here so the measurement can be repeated.)
+function workersAiInputs(body) {
+  return {
+    messages: body.messages,
+    response_format: { type: 'json_object' },
+    chat_template_kwargs: { enable_thinking: false },
+    max_completion_tokens: body.max_tokens + 400,
+    temperature: 0,
+  };
+}
 async function askWorkersAi(body, model) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CF_ACCOUNT_ID}/ai/run/${model}`, {
@@ -97,9 +110,10 @@ async function askClaude(body, model) {
   try {
     for await (const m of sdk.query({ prompt: message(), options: {
       model, systemPrompt: body.messages[0].content, tools: [], settingSources: [], strictMcpConfig: true, mcpServers: {},
-      maxTurns: 1, persistSession: false, effort: 'low', thinking: { type: 'disabled' }, abortController: ac,
+      maxTurns: 1, persistSession: false, abortController: ac,
+      ...(EFFORT ? { effort: EFFORT, thinking: { type: 'adaptive' } } : { effort: 'low', thinking: { type: 'disabled' } }),
       env: cleanEnv({
-        DISABLE_PROMPT_CACHING: '1', CLAUDE_CODE_DISABLE_THINKING: '1',
+        DISABLE_PROMPT_CACHING: '1', ...(EFFORT ? {} : { CLAUDE_CODE_DISABLE_THINKING: '1' }),
         ...(account?.configDir ? { CLAUDE_CONFIG_DIR: account.configDir } : {}),
         ...(account?.token ? { CLAUDE_CODE_OAUTH_TOKEN: account.token } : {}),
       }),
@@ -112,7 +126,8 @@ async function askClaude(body, model) {
   } finally { clearTimeout(timer); }
   throw new Error('no result');
 }
-const CLAUDE = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5' };
+const CLAUDE = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5' };
+if (MODEL === 'opus' && !EFFORT) throw new Error('opus: EFFORT=medium|high please');
 function ask(body) {
   if (MODEL === 'mistral') return askMistral(body);
   if (CF[MODEL]) return askWorkersAi(body, CF[MODEL]);
@@ -174,6 +189,7 @@ const rows = bench.map((c) => {
     name: c.name, v1: a?.same ?? null, v2: b?.same ?? null, final: both ? both.same : null, why: [a?.why, b?.why].filter(Boolean).join(' / '),
   };
 });
-const file = `${DIR}/out-${MODEL}-${PROMPT}.json`;
-writeFileSync(file, JSON.stringify({ model: MODEL, prompt: PROMPT, usage, failed, rows, raw }, null, 1));
-console.log(`\n${MODEL}-${PROMPT}: ${usage.calls} calls (${failed} failed) → ${file}; score with score.mjs`);
+const tag = `${MODEL}${EFFORT ? `-${EFFORT}` : ''}-${PROMPT}`;
+const file = `${DIR}/out-${tag}.json`;
+writeFileSync(file, JSON.stringify({ model: MODEL, effort: EFFORT || null, prompt: PROMPT, usage, failed, rows, raw }, null, 1));
+console.log(`\n${tag}: ${usage.calls} calls (${failed} failed) → ${file}; score with score.mjs`);
