@@ -23,7 +23,7 @@ for (const value of ['null', ' NULL ', '\u00a0NULL\ufeff', '\u2003none\u2003', '
 }
 for (const [a, b] of [['cornflakes', 'corn flakes'], ['sunflower', 'sun flower'],
   ['dishwashing', 'dish washing'], ['mouthwash', 'mouth wash'], ['almond', 'almonds'],
-  ['diaper', 'diapers'], ['ويفر لواكر', 'وافر لوكر']]) {
+  ['diaper', 'diapers'], ['ويفر لواكر', 'وافر لوكر'], ['باجة مكسرات', 'باجا مكسرات']]) {
   assert.deepEqual(queryTokens(a), queryTokens(b));
   assert.equal(canonicalMatchText(a), canonicalMatchText(b));
 }

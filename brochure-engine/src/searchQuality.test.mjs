@@ -37,11 +37,16 @@ for(const [q,name] of [
  ['geepas meat grinder','مطحنة لحم جيباس'],
  ['غلاية اولسنمارك','Olsenmark Electric Kettle'],
  ['عصارة ليمون','عصارة ليمون'],
+ // Noon writes Baja باجا, Panda and the flyers باجة (owner, 2026-12-10).
+ ['باجة مكسرات مشكلة','باجا مكسرات مشكلة ومحمصة 450 جم'],
+ ['باجة','باجا تشكيلة مكسرات فاخرة'],
+ ['باجا مكسرات','باجة مكسرات مشكلة اكسترا 120 جرام'],
 ])assert.ok(matchStage({name},q)>=3,`${q} -> ${name}`);
 for(const [q,name] of [
  ['ويفر رينجو','Loacker Wafer'],
  ['زبادي يوناني نادك','Almarai Greek Yoghurt'],
  ['alsafi labneh','Puck Labneh'],
+ ['باجة مكسرات','مهباج كيس مكسرات مشكلة فاخرة'],
 ]){
  const hay=canonicalMatchText(name),words=new Set(hay.split(' '));
  assert.equal(queryTokens(q).every(t=>bestVariantScore(t,hay,words)>0),false,`wrong brand: ${q}`);

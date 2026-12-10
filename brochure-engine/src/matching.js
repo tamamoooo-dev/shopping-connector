@@ -98,6 +98,8 @@ const SEARCH_WORDINGS = [
   ['chestbag', 'chest bag', 'حقيبه صدر'],
   ['travelpack', 'travel pack', 'مجموعه سفر'],
   ['ويفر', 'وافر'], ['لواكر', 'لوكر'],
+  // Baja: Noon writes باجا, Panda and the flyers باجة (owner, 2026-12-10).
+  ['باجا', 'باجه'],
 ];
 const SYNONYMS = [
   ...SEARCH_WORDINGS,
