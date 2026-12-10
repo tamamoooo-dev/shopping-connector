@@ -4,7 +4,9 @@
 //   lulu     never called: Lulu blocks Workers (403) — `blocked`, never bypassed;
 //   flyers   current offers Vision has read (offer.enriched), D1 only;
 //   minimart live Snapchat shop offers, D1 only;
-//   browser  the owner's own Chrome, on request only (POST /watches/observe).
+//   browser  the owner's own Chrome, on request only (POST /price-alerts/observe):
+//            Lulu, Carrefour and www.noon.com (keyed br:noon:…, apart from
+//            the online 'noon' rows, which are Noon Minutes).
 //
 // A store answers ok | partial | failed | blocked; only `ok` may conclude a
 // listing is gone.
@@ -17,7 +19,7 @@ import { coreTokens } from './identity.js';
 
 export const ONLINE_STORES = Object.freeze(['panda', 'tamimi', 'danube', 'ninja', 'amazon', 'noon', 'hungerstation']);
 export const BLOCKED_STORES = Object.freeze(['lulu']);
-export const BROWSER_STORES = Object.freeze(['lulu', 'carrefour']);
+export const BROWSER_STORES = Object.freeze(['lulu', 'carrefour', 'noon']);
 export const SEARCH_LIMIT = 50;
 export const SEARCH_TIMEOUT_MS = 20 * 1000;
 export const BROWSER_FRESH_MS = 12 * 60 * 60 * 1000;

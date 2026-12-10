@@ -23,6 +23,7 @@ const PING_MS = 20 * 1000;
 const STORES = {
   lulu: { label: 'Lulu', read: readLulu },
   carrefour: { label: 'Carrefour', read: readCarrefour },
+  noon: { label: 'Noon', read: readNoon },
 };
 
 let socket = null;
@@ -239,6 +240,134 @@ async function readCarrefour(query) {
       isSoldByWeight: Boolean(o.isSoldByWeight),
     })),
   };
+}
+
+// noon.com (the marketplace; the server reads only Noon Minutes). Its search
+// page is TanStack Start: the products are in a seroval payload (a JavaScript
+// object literal, not JSON) in <script id="$tsr-stream-barrier">. Each search
+// hit is one object with catalog_sku as its own key, plus sku, brand, name,
+// price (the list price), sale_price (when cheaper), url (a slug), image_url,
+// is_buyable, stock and key_highlights ("2.25 لتر | 0.74 /100 مل"). The same
+// reading as the engine's browser-check/check.js. Measured 2026-12-10: 50
+// hits per search, 0.2–1.3 s.
+const NOON = 'https://www.noon.com';
+
+function noonPayload(html) {
+  const at = html.indexOf('$tsr-stream-barrier');
+  if (at < 0) return '';
+  const start = html.indexOf('>', at) + 1;
+  const end = html.indexOf('</script>', start);
+  return start > 0 && end > start ? html.slice(start, end) : '';
+}
+
+function noonString(raw) {
+  try {
+    return JSON.parse(`"${raw.replace(/\\x([0-9a-fA-F]{2})/g, '\\u00$1')}"`);
+  } catch {
+    return raw;
+  }
+}
+
+// An object's own scalar fields (depth 1 only: a hit embeds rocket and
+// wishlist_data objects that reuse sku, price and sale_price).
+function noonFields(seg) {
+  const fields = {};
+  let depth = 0;
+  let i = 0;
+  while (i < seg.length) {
+    const c = seg[i];
+    if (c === '"') {
+      let e = i + 1;
+      while (e < seg.length && seg[e] !== '"') e += seg[e] === '\\' ? 2 : 1;
+      i = e + 1;
+      continue;
+    }
+    if (c === '{' || c === '[') { depth += 1; i += 1; continue; }
+    if (c === '}' || c === ']') { depth -= 1; i += 1; continue; }
+    const prev = seg[i - 1];
+    if (depth !== 1 || (prev !== '{' && prev !== ',') || !/[A-Za-z_$]/.test(c)) { i += 1; continue; }
+    let j = i;
+    while (j < seg.length && /[\w$]/.test(seg[j])) j += 1;
+    if (seg[j] !== ':') { i = j; continue; }
+    const key = seg.slice(i, j);
+    let k = j + 1;
+    const ref = /^\$R\[\d+\]=/.exec(seg.slice(k, k + 16));
+    if (ref) k += ref[0].length;
+    if (seg[k] === '"') {
+      let e = k + 1;
+      while (e < seg.length && seg[e] !== '"') e += seg[e] === '\\' ? 2 : 1;
+      fields[key] = noonString(seg.slice(k + 1, e));
+      i = e + 1;
+      continue;
+    }
+    const num = /^-?\d+(?:\.\d+)?/.exec(seg.slice(k, k + 24));
+    if (num) { fields[key] = Number(num[0]); i = k + num[0].length; continue; }
+    if (seg.startsWith('!0', k)) { fields[key] = true; i = k + 2; continue; }
+    if (seg.startsWith('!1', k)) { fields[key] = false; i = k + 2; continue; }
+    i = k;
+  }
+  return fields;
+}
+
+// "2.25 لتر <divider> | </divider> 0.74 /100 مل" -> "2.25 لتر": a weight or
+// volume only (a count such as "10 قطع" is left to the name).
+function noonSize(highlights) {
+  const first = String(highlights || '').split(/<divider>|\|/)[0].replace(/<[^>]*>/g, '').replace(/[‎‏⁦-⁩]/g, '').trim();
+  return /\d/.test(first) && /(كجم|كيلو|غرام|جرام|جم|غم|ملل|مل|لتر|\bkg\b|\bg\b|\bgm\b|\bml\b|\bl\b|litre|liter|gram)/i.test(first) ? first.slice(0, 60) : '';
+}
+
+// One walk over the payload: an object with catalog_sku as its own key is a hit.
+function noonHits(payload) {
+  const starts = [];
+  const flagged = [];
+  const bySku = new Map();
+  for (let i = 0; i < payload.length; i += 1) {
+    const c = payload[i];
+    if (c === '"') {
+      let e = i + 1;
+      while (e < payload.length && payload[e] !== '"') e += payload[e] === '\\' ? 2 : 1;
+      i = e;
+      continue;
+    }
+    if (c === '{') { starts.push(i); flagged.push(false); continue; }
+    if (c === '}') {
+      const start = starts.pop();
+      if (!flagged.pop() || start === undefined) continue;
+      const f = noonFields(payload.slice(start, i + 1));
+      const now = f.sale_price > 0 ? f.sale_price : f.price;
+      if (!f.sku || !f.name || !(now > 0) || bySku.has(String(f.sku))) continue;
+      bySku.set(String(f.sku), {
+        sku: String(f.sku).slice(0, 40),
+        brand: typeof f.brand === 'string' ? f.brand.slice(0, 80) : '',
+        name: String(f.name).slice(0, 200),
+        price: now,
+        oldPrice: f.price > now ? f.price : null,
+        url: typeof f.url === 'string' ? f.url.slice(0, 200) : '',
+        image: typeof f.image_url === 'string' ? f.image_url.slice(0, 400) : '',
+        inStock: f.is_buyable === false || f.stock === 0 ? false : f.is_buyable === true ? true : null,
+        size: noonSize(f.key_highlights),
+      });
+      continue;
+    }
+    if (c === 'c' && flagged.length && (payload[i - 1] === '{' || payload[i - 1] === ',') && payload.startsWith('catalog_sku:', i)) {
+      flagged[flagged.length - 1] = true;
+    }
+  }
+  return [...bySku.values()];
+}
+
+// One page per search: the Arabic store for Arabic words, the English one otherwise.
+async function readNoon(query) {
+  const lang = /[؀-ۿ]/.test(query) ? 'ar' : 'en';
+  const res = await fetch(`${NOON}/saudi-${lang}/search/?q=${encodeURIComponent(query)}`, { credentials: 'include' });
+  const html = await res.text();
+  if ([401, 403, 429].includes(res.status) || CHALLENGE.test(html.slice(0, 4000))) return { refused: true, status: res.status };
+  if (!res.ok) return { error: `Noon answered HTTP ${res.status}` };
+  const payload = noonPayload(html);
+  if (!payload) return { error: 'Noon sent a page without its product data (a new page format?)' };
+  const hits = noonHits(payload);
+  if (!hits.length && payload.includes('catalog_sku:')) return { error: 'Noon products present but none read (a new page format?)' };
+  return { locale: `saudi-${lang}`, products: hits.slice(0, 50) };
 }
 
 async function onAsk(ws, raw) {

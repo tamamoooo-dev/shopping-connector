@@ -249,8 +249,59 @@ const searchSsrStrategy = {
   },
 };
 
+// --- noon.com, through the owner's own browser (2026-12-10) -------------------------
+//
+// Noon's main marketplace (www.noon.com) refuses servers, and it carries
+// sellers and prices Minutes does not (the owner found a Noon price the
+// engine never saw). A price alert's Check now asks the owner's Chrome
+// (relay.js, `/search?provider=noon&via=browser`); the extension reads
+// noon.com's search page there and sends each hit cut down to: sku, brand,
+// name, price (the price now), oldPrice, url (the product's slug), image,
+// inStock, size. Nothing from the browser is trusted as an address: the link
+// is rebuilt on www.noon.com from the sku and a plain slug.
+const NOON_WEB = 'https://www.noon.com';
+
+function fromBrowser(answer) {
+  const locale = answer && answer.locale === 'saudi-en' ? 'saudi-en' : 'saudi-ar';
+  const seen = new Set();
+  const results = [];
+  for (const p of Array.isArray(answer && answer.products) ? answer.products : []) {
+    if (!p || typeof p !== 'object') continue;
+    const sku = typeof p.sku === 'string' ? p.sku.trim() : '';
+    const title = typeof p.name === 'string' ? p.name.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    const brand = typeof p.brand === 'string' ? p.brand.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    const price = toNumber(p.price);
+    if (!/^[A-Z0-9-]{4,40}$/i.test(sku) || !title || seen.has(sku)) continue;
+    if (price === null || price <= 0 || price >= 100000) continue;
+    seen.add(sku);
+    const old = toNumber(p.oldPrice);
+    const oldPrice = old !== null && old > price ? old : null;
+    const slug = typeof p.url === 'string' && /^[\w-]{1,200}$/.test(p.url) ? p.url : 'p';
+    const image = typeof p.image === 'string' && p.image.toLowerCase().startsWith('https://') ? p.image.slice(0, 400) : '';
+    const name = brand && !title.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${title}` : title;
+    results.push({
+      id: sku,
+      name,
+      image,
+      price,
+      oldPrice,
+      currency: 'SAR',
+      link: `${NOON_WEB}/${locale}/${slug}/${sku}/p/`,
+      size: typeof p.size === 'string' ? p.size.trim().slice(0, 60) : '',
+      brand,
+      discountLabel: oldPrice ? `${Math.round((1 - price / oldPrice) * 100)}% Off` : '',
+      inStock: typeof p.inStock === 'boolean' ? p.inStock : null,
+    });
+  }
+  return results;
+}
+
 export const noonProvider = {
   id: 'noon',
   label: 'Noon',
   strategies: [searchSsrStrategy],
+  // Read only when a search asks for the owner's browser (via=browser):
+  // the server's own Noon search stays Minutes.
+  fromBrowser,
+  browserOnRequest: true,
 };

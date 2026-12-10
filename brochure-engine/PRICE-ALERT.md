@@ -103,7 +103,7 @@ the size; the value should be our priority."
 | **Lulu** online | not called: Lulu blocks Workers (403). Shown as "blocked" and never worked around | — | 0 |
 | **Flyers** (D4D, VIVA PC flyers, all `source_type = 'images'`) | `offerStore.search` with the same phrases, current offers only; an offer counts only after Vision has read it (`offer.enriched`) | index pass, each round, and the **flyer pass** (§8.2) | D1 only |
 | **Mini marts** (Snapchat shop offers) | live `minimart_offers`, filtered in memory by the phrases' words | index pass, each round | 1 D1 read |
-| **Browser checks** (Lulu, Carrefour) | the owner's Chrome, only when the owner asks (skill `browser-price-check` → `POST /watches/observe`, kept) | on request only | 0 |
+| **Browser checks** (Lulu, Carrefour, **www.noon.com**) | the owner's Chrome, only when the owner asks: the app's Check now through the relay extension, or the skill `browser-price-check` → `POST /price-alerts/observe` (`/watches/observe` forwards). noon.com (added 2026-12-10) is Noon's marketplace, which refuses servers; the online "Noon" above is Noon Minutes. Its rows are `br:noon:<sku>`, apart from the online `on:noon:…` rows | on request only | 0 |
 
 A store answers `ok`, `partial`, `failed` or `blocked`. Only an `ok` answer can
 tell that a listing is gone.

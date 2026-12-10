@@ -4,8 +4,10 @@
 // of the store being checked:
 //   Lulu       https://gcc.luluhypermarket.com/ar-sa/
 //   Carrefour  https://www.carrefourksa.com/mafsau/ar/
+//   Noon       https://www.noon.com/saudi-ar/   (the marketplace; the engine
+//              itself reads only Noon Minutes)
 // Paste this whole file, then:
-//   lsaCheck({ store: 'lulu' | 'carrefour', profile: '<profile id>', ids: ['<watch id>'] })
+//   lsaCheck({ store: 'lulu' | 'carrefour' | 'noon', profile: '<profile id>', ids: ['<watch id>'] })
 //   await lsaCheckResult()          // repeat until it returns { done: true, … }
 //
 // It reads the same search data the store's own pages read (same origin, the
@@ -17,7 +19,8 @@
 // Lulu's page policy lets Lulu pages connect only to Lulu's own and partner
 // hosts, so on Lulu the script adds a "Send to Price Watch" button: its click
 // opens the engine's hand-off window (watchObserve.js relayPage), and every
-// request to the engine goes through that window. Carrefour posts directly.
+// request to the engine goes through that window. Carrefour and Noon (no page
+// policy, measured 2026-12-10) post directly.
 
 (() => {
   const ENGINE = 'https://brochure-engine.tamamoooo.workers.dev';
@@ -160,9 +163,137 @@
     return [...byId.values()];
   }
 
+  // noon.com's search page is TanStack Start: the products are in a seroval
+  // payload (a JavaScript object literal, not JSON) in
+  // <script id="$tsr-stream-barrier">. A search hit is one object with
+  // catalog_sku as its own key; it embeds rocket / wishlist_data objects that
+  // reuse sku and the prices, so only its own (depth-1) fields are read. The
+  // same reading as the relay extension (browser-relay/relay.js).
+  function noonPayload(html) {
+    const at = html.indexOf('$tsr-stream-barrier');
+    if (at < 0) return '';
+    const start = html.indexOf('>', at) + 1;
+    const end = html.indexOf('</script>', start);
+    return start > 0 && end > start ? html.slice(start, end) : '';
+  }
+
+  const noonString = (raw) => {
+    try { return JSON.parse(`"${raw.replace(/\\x([0-9a-fA-F]{2})/g, '\\u00$1')}"`); } catch { return raw; }
+  };
+
+  function noonFields(seg) {
+    const fields = {};
+    let depth = 0;
+    let i = 0;
+    while (i < seg.length) {
+      const c = seg[i];
+      if (c === '"') {
+        let e = i + 1;
+        while (e < seg.length && seg[e] !== '"') e += seg[e] === '\\' ? 2 : 1;
+        i = e + 1;
+        continue;
+      }
+      if (c === '{' || c === '[') { depth += 1; i += 1; continue; }
+      if (c === '}' || c === ']') { depth -= 1; i += 1; continue; }
+      const prev = seg[i - 1];
+      if (depth !== 1 || (prev !== '{' && prev !== ',') || !/[A-Za-z_$]/.test(c)) { i += 1; continue; }
+      let j = i;
+      while (j < seg.length && /[\w$]/.test(seg[j])) j += 1;
+      if (seg[j] !== ':') { i = j; continue; }
+      const key = seg.slice(i, j);
+      let k = j + 1;
+      const ref = /^\$R\[\d+\]=/.exec(seg.slice(k, k + 16));
+      if (ref) k += ref[0].length;
+      if (seg[k] === '"') {
+        let e = k + 1;
+        while (e < seg.length && seg[e] !== '"') e += seg[e] === '\\' ? 2 : 1;
+        fields[key] = noonString(seg.slice(k + 1, e));
+        i = e + 1;
+        continue;
+      }
+      const num = /^-?\d+(?:\.\d+)?/.exec(seg.slice(k, k + 24));
+      if (num) { fields[key] = Number(num[0]); i = k + num[0].length; continue; }
+      if (seg.startsWith('!0', k)) { fields[key] = true; i = k + 2; continue; }
+      if (seg.startsWith('!1', k)) { fields[key] = false; i = k + 2; continue; }
+      i = k;
+    }
+    return fields;
+  }
+
+  // "2.25 لتر <divider> | </divider> 0.74 /100 مل" -> "2.25 لتر" (a count is left to the name).
+  function noonSize(highlights) {
+    const first = String(highlights || '').split(/<divider>|\|/)[0].replace(/<[^>]*>/g, '').replace(/[‎‏⁦-⁩]/g, '').trim();
+    return /\d/.test(first) && /(كجم|كيلو|غرام|جرام|جم|غم|ملل|مل|لتر|\bkg\b|\bg\b|\bgm\b|\bml\b|\bl\b|litre|liter|gram)/i.test(first) ? first.slice(0, 60) : null;
+  }
+
+  function noonHits(payload) {
+    const starts = [];
+    const flagged = [];
+    const bySku = new Map();
+    for (let i = 0; i < payload.length; i += 1) {
+      const c = payload[i];
+      if (c === '"') {
+        let e = i + 1;
+        while (e < payload.length && payload[e] !== '"') e += payload[e] === '\\' ? 2 : 1;
+        i = e;
+        continue;
+      }
+      if (c === '{') { starts.push(i); flagged.push(false); continue; }
+      if (c === '}') {
+        const start = starts.pop();
+        if (!flagged.pop() || start === undefined) continue;
+        const f = noonFields(payload.slice(start, i + 1));
+        const now = f.sale_price > 0 ? f.sale_price : f.price;
+        if (!f.sku || !f.name || !(now > 0) || bySku.has(String(f.sku))) continue;
+        bySku.set(String(f.sku), { ...f, now });
+        continue;
+      }
+      if (c === 'c' && flagged.length && (payload[i - 1] === '{' || payload[i - 1] === ',') && payload.startsWith('catalog_sku:', i)) {
+        flagged[flagged.length - 1] = true;
+      }
+    }
+    return [...bySku.values()];
+  }
+
+  async function readNoon(query) {
+    const lang = hasArabic(query) ? 'ar' : 'en';
+    const res = await storeFetch(`/saudi-${lang}/search/?q=${enc(query)}`, { credentials: 'include' });
+    const html = await res.text();
+    if (refused(res.status) || looksBlocked(html.slice(0, 4000))) {
+      throw new Stop(`Noon answered HTTP ${res.status}: a block or challenge page`);
+    }
+    if (!res.ok) throw new Error(`Noon answered HTTP ${res.status}`);
+    const payload = noonPayload(html);
+    if (!payload) throw new Stop('Noon sent a page without its product data (a challenge or a new page format)');
+    const hits = noonHits(payload);
+    if (!hits.length && payload.includes('catalog_sku:')) throw new Stop('Noon products are on the page but none were read (a new page format)');
+    return hits.map((f) => {
+      const sku = String(f.sku);
+      const brand = typeof f.brand === 'string' ? f.brand.trim() : '';
+      const title = String(f.name).trim();
+      const slug = typeof f.url === 'string' && /^[\w-]{1,200}$/.test(f.url) ? f.url : 'p';
+      return {
+        id: sku,
+        name: brand && !title.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${title}` : title,
+        nameEn: null,
+        brand: brand || null,
+        size: noonSize(f.key_highlights),
+        price: f.now,
+        oldPrice: f.price > f.now ? f.price : null,
+        currency: 'SAR',
+        inStock: f.is_buyable === false || f.stock === 0 ? false : f.is_buyable === true ? true : null,
+        barcodes: [],
+        link: `https://www.noon.com/saudi-${lang}/${slug}/${sku}/p/`,
+        image: typeof f.image_url === 'string' ? f.image_url : null,
+        query,
+      };
+    });
+  }
+
   const STORES = {
     lulu: { host: 'gcc.luluhypermarket.com', read: readLulu, relay: true, pauseMs: 400 },
     carrefour: { host: 'www.carrefourksa.com', read: readCarrefour, relay: false, pauseMs: 700 },
+    noon: { host: 'www.noon.com', read: readNoon, relay: false, pauseMs: 700 },
   };
 
   // --- the way to the engine ------------------------------------------------------
@@ -262,30 +393,37 @@
       let out = null;
       // While the checker still owes answers (its per-check budget), the same
       // listings are posted again, at most twice, so every one gets judged.
+      // The reply is Price Alert v5's (POST /price-alerts/observe):
+      // { watch, store, received, kept, counts, alerted, asked, best }.
       for (let pass = 0; pass < 3; pass += 1) {
         state.progress = `watch ${n + 1}/${watches.length} (${watch.label}): checking ${body.listings.length} listings`;
         out = await transport.request('POST', path, body, watch.label);
-        const o = out.body?.observed;
-        if (out.status !== 200 || !o || !(o.waiting > 0) || !(o.judged > 0)) break;
+        const c = out.body?.counts;
+        if (out.status !== 200 || !c || !(c.waiting > 0) || !(c.judged > 0)) break;
       }
       const r = out.body || {};
-      const best = r.value?.best;
+      const c = r.counts || {};
+      const best = r.best;
+      // Values are per the watch's basis: 1000 g = kg, 1000 ml = L, else as stated.
+      const b = watch.basis;
+      const per = !b ? 'item' : b.value === 1000 && (b.unit === 'g' || b.unit === 'ml') ? (b.unit === 'g' ? 'kg' : 'L') : `${b.value} ${b.unit}`;
       report.push({
         id: watch.id,
         label: watch.label,
         sent: body.listings.length,
+        kept: r.kept ?? null,
         complete: body.complete,
         error: out.status === 200 ? null : (r.error || `HTTP ${out.status}`),
-        status: r.status || null,
-        alerted: r.alerted ? r.alertType : false,
-        best: best ? `${best.value} per item at ${best.store}${best.source === 'browser' ? ' (browser)' : ''}` : null,
-        matched: r.observed?.matched ?? null,
-        unsure: r.observed?.pending ?? null,
-        rejected: r.observed?.rejected ?? null,
-        waiting: r.observed?.waiting ?? null,
-        matches: (r.observed?.matches || []).slice(0, 3)
-          .map((m) => `${m.price} SAR${m.pack > 1 ? ` for ${m.pack}` : ''} = ${m.value}/item${m.inStock === false ? ' (out of stock)' : ''}: ${m.name}`),
-        unsureNames: (r.observed?.unsure || []).slice(0, 3).map((u) => `${u.price} SAR: ${u.name}`),
+        target: watch.targetValue != null ? `${watch.targetValue} per ${per}` : null,
+        matched: c.match ?? null,
+        unsure: c.unsure ?? null,
+        rejected: c.reject ?? null,
+        waiting: c.waiting ?? null,
+        alerted: Array.isArray(r.alerted) && r.alerted.length ? r.alerted : false,
+        asked: Array.isArray(r.asked) ? r.asked.length : 0,
+        best: best
+          ? `${best.value} per ${per} at ${best.store}${best.source === 'browser' ? ' (browser)' : ''}: ${best.price} SAR${best.pack > 1 ? ` for ${best.pack}` : ''}, ${best.name}`
+          : null,
       });
     }
     return { store: storeId, checked: report.length, storeRequests: cache.size, phraseErrors: state.errors || [], report };

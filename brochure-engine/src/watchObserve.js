@@ -1,8 +1,10 @@
 // watchObserve.js — Value Watch "check with my browser".
 //
-// Two stores cannot be searched by the connector: Lulu's own firewall refuses
+// Three stores cannot be searched by the connector: Lulu's own firewall refuses
 // every Cloudflare Worker (2026-11-03, see the connector's providers/lulu.js),
-// and Carrefour has no connector at all. Both answer the owner's own browser.
+// Carrefour has no connector at all, and Noon's marketplace (www.noon.com;
+// the connector reads only Noon Minutes, 2026-12-10) refuses servers. All
+// three answer the owner's own browser.
 // When the owner asks, Claude in Chrome reads the store's search results in
 // the owner's Chrome — the same JSON the store's own pages read — and posts
 // them here (POST /watches/observe). Never on a timer: a check runs only
@@ -14,11 +16,12 @@
 // two-vote judge, the size check). Nothing here decides what is a match.
 
 export const BROWSER_SOURCE = 'browser';
-export const BROWSER_STORES = ['lulu', 'carrefour'];
+export const BROWSER_STORES = ['lulu', 'carrefour', 'noon'];
 // The hosts a listing's link may point at, per store.
 const STORE_HOSTS = {
   lulu: ['gcc.luluhypermarket.com'],
   carrefour: ['www.carrefourksa.com'],
+  noon: ['www.noon.com'],
 };
 export const MAX_OBSERVED = 300;
 // How long one browser check stands as a price: a round's worth (07:00 and

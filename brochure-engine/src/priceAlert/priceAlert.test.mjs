@@ -1087,7 +1087,7 @@ const flyerRow = (id, price) => ({
     method, headers: { 'Content-Type': 'application/json' }, body: b == null ? undefined : JSON.stringify(b),
   }), ctx);
   const plan = await (await call('GET', `/watches/observe?profile=${PROFILE_A}`)).json();
-  eq([plan.stores, plan.watches.map((w) => w.id), plan.watches[0].basis], [['lulu', 'carrefour'], ['w3'], { value: 1000, unit: 'ml' }], 'the browser-check plan lists this profile’s watches');
+  eq([plan.stores, plan.watches.map((w) => w.id), plan.watches[0].basis], [['lulu', 'carrefour', 'noon'], ['w3'], { value: 1000, unit: 'ml' }], 'the browser-check plan lists this profile’s watches');
   eq((await (await call('GET', `/watches/observe?profile=${PROFILE_B}`)).json()).watches, [], 'and never another profile’s');
   eq((await call('POST', `/watches/observe?profile=${PROFILE_B}&id=w3`, { store: 'lulu', listings: [] })).status, 404, 'another profile cannot post');
   const res = await call('POST', `/watches/observe?profile=${PROFILE_A}&id=w3`, {
@@ -1098,6 +1098,22 @@ const flyerRow = (id, price) => ({
   eq([res.status, out.store, out.kept, out.counts.match], [200, 'lulu', 1, 1], 'a Lulu reading is judged like every store');
   eq(out.alerted.length, 1, 'and alerts at 4.10 per litre');
   eq((await call('GET', `/watches?profile=${PROFILE_A}`)).status, 410, 'the old list route is retired');
+
+  // www.noon.com through the owner's browser (2026-12-10): its own rows, apart
+  // from the online 'noon' rows (Noon Minutes); a link must stay on www.noon.com.
+  const noonRes = await call('POST', `/price-alerts/observe?profile=${PROFILE_A}&id=w3`, {
+    store: 'noon', complete: true,
+    listings: [
+      { id: 'N31429651A', name: 'المراعي حليب طويل الأجل كامل الدسم 1 لتر × 12', price: 48, link: 'https://www.noon.com/saudi-ar/x/N31429651A/p/', inStock: true },
+      { id: 'N99', name: 'المراعي حليب طويل الأجل كامل الدسم 1 لتر × 12', price: 47, link: 'https://evil.example/N99' },
+    ],
+  });
+  const noonOut = await noonRes.json();
+  eq([noonRes.status, noonOut.store, noonOut.kept], [200, 'noon', 2], 'a noon.com reading is accepted');
+  const noonRows = (await ctx.priceAlertStore.listListings('w3')).filter((r) => r.store === 'noon');
+  eq(noonRows.map((r) => [r.key, r.source]).sort(), [['br:noon:N31429651A', 'browser'], ['br:noon:N99', 'browser']], 'keyed br:noon:…, source browser');
+  eq(noonRows.find((r) => r.key === 'br:noon:N99').link, null, 'a link off www.noon.com is dropped');
+  eq((await call('POST', `/price-alerts/observe?profile=${PROFILE_A}&id=w3`, { store: 'amazon', listings: [] })).status, 400, 'a store the browser does not read is refused');
 }
 
 console.log(`priceAlert.test: ${passed} passed, 0 failed`);

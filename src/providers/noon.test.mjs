@@ -131,4 +131,69 @@ await run('milk').then(
   (e) => ok(/blocked/.test(e.message), `challenge not reported as a block: "${e.message}"`)
 );
 
+// --- noon.com through the owner's browser (via=browser, 2026-12-10) ---------------
+{
+  const { handleRequest } = await import('../connector.js');
+  const registry = { noon: noonProvider };
+  const hit = (over = {}) => ({
+    sku: 'N42315144A', brand: 'نادك', name: 'حليب كامل الدسم طويل الأجل 1 لتر عبوة من 12',
+    price: 54.95, oldPrice: 59.5, url: 'milk-full-fat-long-life-1l-pack-of-12',
+    image: 'https://f.nooncdn.com/p/pnsku/N42315144A/45/_/1/x.jpg', inStock: true, size: '12 لتر', ...over,
+  });
+  const ask = (options, extra = '&via=browser') =>
+    handleRequest(new Request(`https://connector.test/search?provider=noon&q=${encodeURIComponent('نادك حليب')}${extra}`), registry, options);
+
+  // No code: refused at once, and nothing leaves for Noon from this server.
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => ((fetched += 1), new Response(''));
+  const none = await ask({});
+  globalThis.fetch = realFetch;
+  ok(none.status === 403 && (await none.json()).blocked === true, 'via=browser without a code must answer 403 blocked');
+  ok(fetched === 0, 'via=browser must never fetch a store from the server');
+
+  // The browser's answer -> normalized results on www.noon.com.
+  let asked = null;
+  const res = await ask({ relayKey: 'ABCDEFGH2345', relay: async (key, a) => ((asked = a), { state: 'ok', locale: 'saudi-ar', products: [hit()] }) });
+  ok(res.status === 200, `via=browser with an answer must be 200 (got ${res.status})`);
+  ok(asked && asked.store === 'noon' && asked.query === 'نادك حليب', 'the relay must be asked for store noon with the query');
+  const body = await res.json();
+  ok(body.via === 'browser', 'the answer must say it came through the browser');
+  const r = body.results[0];
+  ok(r.id === 'N42315144A' && r.price === 54.95 && r.oldPrice === 59.5, 'id and prices must come through');
+  ok(r.name === 'نادك حليب كامل الدسم طويل الأجل 1 لتر عبوة من 12', `brand must lead the name: "${r.name}"`);
+  ok(r.link === 'https://www.noon.com/saudi-ar/milk-full-fat-long-life-1l-pack-of-12/N42315144A/p/', `link wrong: "${r.link}"`);
+  ok(r.inStock === true && r.size === '12 لتر' && r.discountLabel === '8% Off', 'stock, size and discount must come through');
+
+  // A browser that did not answer: 403 with the reason, for the app's line.
+  const off = await ask({ relayKey: 'ABCDEFGH2345', relay: async () => ({ state: 'refused' }) });
+  const offBody = await off.json();
+  ok(off.status === 403 && offBody.blocked === true && offBody.relay === 'refused', 'a refusal must come back as 403 blocked + relay state');
+
+  // Without via=browser, the server's own Minutes search runs as before (the relay is never asked).
+  let relayed = 0;
+  withPage(page(payload));
+  const plain = await ask({ relayKey: 'ABCDEFGH2345', relay: async () => ((relayed += 1), { state: 'ok', products: [] }) }, '');
+  ok(plain.status === 200 && relayed === 0 && (await plain.json()).strategy === 'minutes-search-ssr', 'a plain Noon search must stay on Minutes');
+
+  // Nothing from the browser is trusted as an address or a price.
+  const odd = noonProvider.fromBrowser({ locale: 'saudi-en', products: [
+    hit({ sku: 'A1B2C3D4', url: '../../evil', image: 'http://evil.example/x.jpg' }),
+    hit({ sku: 'bad sku/..' }),
+    hit({ sku: 'N1111', price: 0 }),
+    hit({ sku: 'N2222', price: 'x' }),
+    hit({ sku: 'N3333', name: '   ' }),
+    hit({ sku: 'A1B2C3D4' }),
+    hit({ sku: 'N4444', brand: 'Nadec', name: 'Nadec Milk', oldPrice: 10, inStock: false }),
+  ] });
+  ok(odd.length === 2, `only two hits may survive (got ${odd.length})`);
+  ok(odd[0].link === 'https://www.noon.com/saudi-en/p/A1B2C3D4/p/' && odd[0].image === '', `an odd slug or image must be dropped: ${odd[0].link} ${odd[0].image}`);
+  ok(odd[1].name === 'Nadec Milk' && odd[1].oldPrice === null && odd[1].inStock === false, 'brand not doubled; a lower old price dropped; out of stock kept');
+
+  // A store with no browser reader refuses via=browser.
+  const other = await handleRequest(new Request('https://connector.test/search?provider=x&q=milk&via=browser'),
+    { x: { id: 'x', label: 'X', strategies: [] } }, { relayKey: 'ABCDEFGH2345', relay: async () => ({ state: 'ok', products: [] }) });
+  ok(other.status === 400, 'via=browser for a store without a browser reader must be 400');
+}
+
 console.log(`noon.test: ${passed} passed, 0 failed`);

@@ -160,6 +160,24 @@ export async function handleRequest(request, registry, options = {}) {
     );
   }
 
+  // `via=browser` (a price alert's Check now): a store this server CAN search
+  // may still sell more on a site that refuses servers (Noon: Minutes here,
+  // www.noon.com only in a browser). The owner's own browser is asked
+  // directly; nothing is asked of the store from this server. A browser that
+  // does not answer is reported like a blocked store, with the reason.
+  if (url.searchParams.get('via') === 'browser') {
+    if (!provider.browserOnRequest || typeof provider.fromBrowser !== 'function') {
+      return json({ provider: providerId, query, error: `${provider.label || providerId} is not read through a browser.` }, 400);
+    }
+    const label = provider.label || providerId;
+    if (!options.relay || !options.relayKey) {
+      return json({ provider: providerId, query, error: `${label} through your browser needs your browser code.`, blocked: true }, 403);
+    }
+    const viaOwner = await viaBrowser(provider, query, limit, options);
+    if (viaOwner.response) return viaOwner.response;
+    return json({ provider: providerId, query, error: `Your browser did not read ${label}.`, blocked: true, relay: viaOwner.state }, 403);
+  }
+
   try {
     const { strategy, results, empty, failures } = await runProvider(provider, query, { wide });
     // Envelope wraps the SAME normalized result objects the frontend expects.
