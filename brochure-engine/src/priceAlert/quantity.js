@@ -50,6 +50,59 @@ const PACK_PHRASES = [
   { re: /(\d{1,3})\s*(?:حبه|حبات|pcs|pc|pieces|piece|قطع|قطعه|count|ct)(?![\p{L}])/u, strong: false },
 ];
 
+// Capsules, pods, tea bags and sachets (2026-12-10): a box is sold by its
+// WHOLE weight with the number inside it beside the weight — "10 كبسولات، 57
+// جم", "(55جم) 10 كبسولات", "كبسولات … 10×53جرام", "10 capsules, 57 g". When
+// W cannot be one of them (above the most one holds) but W/N can, W is the
+// box: ONE item of W grams, never N × W (live: a 53 g box of ten valued at 68
+// a kg instead of 683, two false alerts). Anything else keeps its count: a
+// number of pieces or packs ("53 جرام، 12 قطعة" on Amazon is twelve boxes),
+// "12 × 1 L" milk and "6 × 185 g" tuna name no capsule, and "10 × 5.7 g"
+// states the capsule itself. Reading one box where there were several can
+// only hide a deal (and plausibility refuses it), never fake one.
+const BOX_KINDS = [
+  // Dolce Gusto milk capsules hold up to ~17 g, Nespresso 5–6 g.
+  { words: 'كبسولات|كبسوله|كبسول|capsules|capsule|caps|pods|pod|بودز|k-?cups?', max: 20 },
+  { words: 'tea ?bags?|teabags|اكياس شاي|كيس شاي|فتلات|فتله', max: 10 },
+  // Bare "كيس" counts tea bags only in a tea title ("شاي 100 كيس 200 جم").
+  { words: 'اكياس|كيس|bags', max: 10, needs: /شاي|(?<![\p{L}])tea(?![\p{L}])/u },
+  // 3-in-1 sticks hold ~20 g, hot chocolate sachets up to ~40 g.
+  { words: 'sachets|sachet|sticks|stick|اظرف|ظروف|ظرف|اعواد', max: 50 },
+];
+const BOX_UNIT_MIN = 1; // no capsule, tea bag or sachet holds under a gram
+const GRAMS = String.raw`(\d+(?:\.\d+)?)\s*(kg|kgs|كجم|كيلو|كغ|g|gm|gr|grm|gram|grams|جم|جرام|غرام|غ)(?![\p{L}])`;
+const toGrams = (n, unit) => Number(n) * (/^(?:kg|kgs|كجم|كيلو|كغ)$/.test(unit) ? 1000 : 1);
+
+// The number of capsules (pods, tea bags, sachets) in ONE box of `each`
+// grams, or null when the listing is not such a box. `text` is packText'ed.
+export function capsuleBox(text, each) {
+  if (each?.unit !== 'g' || !(each.value > 0)) return null;
+  const hay = packText(text).replace(/,(?=\d)/g, '.');
+  const fits = (n, kind) => Number.isInteger(n) && n >= 2 && n <= 500 && each.value > kind.max
+    && each.value / n >= BOX_UNIT_MIN && each.value / n <= kind.max;
+  const named = BOX_KINDS.filter((k) => (!k.needs || k.needs.test(hay))
+    && new RegExp(`(?:^|[^\\p{L}])(?:بال|وال|لل|ال|ب|و)?(?:${k.words})(?![\\p{L}])`, 'u').test(hay));
+  if (!named.length) return null;
+  for (const kind of named) {
+    // "10 كبسولات", "100 tea bags", "20 sachets": the count names the kind.
+    const re = new RegExp(`(?:^|[^\\d.])(\\d{1,3})\\s*(?:${kind.words})(?![\\p{L}])`, 'gu');
+    for (const m of hay.matchAll(re)) if (fits(Number(m[1]), kind)) return { count: Number(m[1]) };
+  }
+  // "10×53جرام", "53 g x 10" in a title that names the kind.
+  const forms = [
+    { re: new RegExp(String.raw`(?:^|[^\d.])(\d{1,3})\s*[x×*]\s*${GRAMS}`, 'gu'), n: 1, w: 2, u: 3 },
+    { re: new RegExp(String.raw`${GRAMS}\s*[x×*]\s*(\d{1,3})(?![\d.])`, 'gu'), n: 3, w: 1, u: 2 },
+  ];
+  for (const f of forms) {
+    for (const m of hay.matchAll(f.re)) {
+      const n = Number(m[f.n]);
+      if (Math.abs(toGrams(m[f.w], m[f.u]) - each.value) > 0.01) continue;
+      if (named.some((kind) => fits(n, kind))) return { count: n };
+    }
+  }
+  return null;
+}
+
 export function readPackPhrase(text) {
   const hay = packText(text);
   for (const { re, strong, of } of PACK_PHRASES) {
@@ -122,11 +175,14 @@ export function referenceValue(product) {
 }
 
 // A stored row's value again from what it stores (price, items, item size):
-// a row not seen this sweep keeps what an older reading wrote.
+// a row not seen this sweep keeps what an older reading wrote, except a
+// capsule box an older reading counted as that many boxes (capsuleBox).
 export function rowValue(row, product) {
   const b = product?.basis;
   if (!b || !(row?.price > 0) || !(row.pack > 0) || !(row.itemValue > 0) || row.itemUnit !== b.unit) return null;
-  return round4((row.price / row.pack) * (b.value / row.itemValue));
+  const box = capsuleBox(`${row.name || ''} ${row.sizeText || ''}`, { value: row.itemValue, unit: row.itemUnit });
+  const pack = box && row.pack === box.count ? 1 : row.pack;
+  return round4((row.price / pack) * (b.value / row.itemValue));
 }
 
 export function formatItem(item) {
@@ -204,9 +260,15 @@ export function readQuantity(listing = {}, { aiItems = null } = {}) {
     const count = multipliedCount(text, field);
     if (count) { each = field; pack = count; packSource = 'text'; }
   }
-  const phrase = readPackPhrase(`${text} ${size}`);
+  // A box of capsules (capsuleBox): its count is what ONE box holds, from the
+  // text, a piece word or the judge alike; any other count is still a pack.
+  const box = capsuleBox(`${text} ${size}`, each);
+  if (box && (pack === box.count || pack === 1)) { pack = 1; packSource = 'text'; }
+  let phrase = readPackPhrase(`${text} ${size}`);
+  if (box && phrase?.count === box.count) phrase = null;
   const written = (n) => new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(packText(`${text} ${size}`));
-  const ai = Number.isInteger(Number(aiItems)) && Number(aiItems) >= 1 ? Number(aiItems) : null;
+  let ai = Number.isInteger(Number(aiItems)) && Number(aiItems) >= 1 ? Number(aiItems) : null;
+  if (box && ai === box.count) ai = null;
   const packs = new Set();
   if (pack === 1 && phrase && !phrase.strong && each?.unit === 'ml' && volumeCount(`${text} ${size}`, phrase.count)) {
     // "4 حبات 1 لتر", "6 pcs x 200 ml": a count written beside a VOLUME is a

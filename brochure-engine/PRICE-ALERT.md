@@ -224,6 +224,15 @@ twin pairs. The alert pool stays inside the Shopping Summary pool: the same
     all read; nested packs multiply.
   - A pack in the title that contradicts the pack in the size field →
     **refused**.
+  - **A box of capsules, pods, tea bags or sachets is ONE item of its whole
+    weight** (2026-12-10): "10 كبسولات، 57 جم", "(52جم) 10 كبسولات",
+    "كبسولات … 10×53جرام", "100 كيس 200 جم" in a tea title. The count is what
+    the box holds when the weight is too much for one capsule (over 20 g; tea
+    bag 10 g; sachet 50 g) but fits W ÷ N (1 g up to that). Neither the text,
+    a piece word nor the judge's count multiplies it. A count of pieces or
+    packs ("53 جرام، 12 قطعة", "عبوة من 3") is still boxes; "12 × 1 L" and
+    "6 × 185 g" name no capsule. Live before the fix: ten-capsule boxes valued
+    at 61–69 a kg instead of 614–691, two false alerts.
 - **Value** = `purchase price ÷ items × basis ÷ item size`: 800 g at 28.00 is
   28.00 × 1000/800 = 35.00 a kilo; 2 × 400 g at 26.00 is 32.50 a kilo. Every
   size is compared the same way, so no size is scaled to another. A listing of
