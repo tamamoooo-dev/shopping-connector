@@ -101,6 +101,16 @@ async function finish(context) {
   assert.equal(tab.storeAsks.length, 1, 'never retried around');
 }
 {
+  // Akamai's puzzle page comes as HTTP 200 (noon.com, 2026-12-11): it stops too.
+  const akamai = '<html><body><div id="sec-if-cpt-container"><p class="scf-akamai-protected-by">Powered and protected by</p></div></body></html>';
+  const tab = noonTab({ storeAnswer: () => ({ status: 200, body: akamai }), reply: () => ({}) });
+  tab.context.lsaCheck({ store: 'noon', profile: 'p1', engine: ENGINE });
+  const out = await finish(tab.context);
+  assert.ok(out.stopped, JSON.stringify(out).slice(0, 200));
+  assert.equal(tab.posts.length, 0);
+  assert.equal(tab.storeAsks.length, 1, 'never retried around');
+}
+{
   // The wrong tab is refused at once.
   const tab = noonTab({ reply: () => ({}) });
   assert.match(tab.context.lsaCheck({ store: 'carrefour', profile: 'p1' }).stopped, /open a www\.carrefourksa\.com tab/);

@@ -97,7 +97,11 @@ async function connect() {
 
 // --- one search ----------------------------------------------------------------------------
 const LULU = 'https://gcc.luluhypermarket.com';
-const CHALLENGE = /attention required|just a moment|cf-chl|captcha|access denied/i;
+// Cloudflare's and Akamai's challenge pages. noon.com's Akamai answers a read
+// without its own cookies with HTTP 200 and a 2.6 KB "Powered and protected
+// by Akamai" puzzle page (sec-if-cpt-container), measured 2026-12-11: that is
+// a refusal like any other, never "a new page format".
+const CHALLENGE = /attention required|just a moment|cf-chl|captcha|access denied|sec-if-cpt|scf-akamai|_sec\/cp_challenge/i;
 
 async function askLulu(query) {
   const res = await fetch(`${LULU}/ar-sa/list?search_text=${encodeURIComponent(query)}&format=json&page_size=50`, {
@@ -220,7 +224,7 @@ async function readCarrefour(query) {
   const lang = /[\u0600-\u06FF]/.test(query) ? 'ar' : 'en';
   const res = await fetch(`https://www.carrefourksa.com/mafsau/${lang}/search?keyword=${encodeURIComponent(query)}`, { credentials: 'include' });
   const html = await res.text();
-  if ([401, 403, 429].includes(res.status) || /attention required|just a moment|cf-chl|captcha|access denied/i.test(html.slice(0, 4000))) {
+  if ([401, 403, 429].includes(res.status) || CHALLENGE.test(html.slice(0, 4000))) {
     return { refused: true, status: res.status };
   }
   if (!res.ok) return { error: `Carrefour answered HTTP ${res.status}` };
