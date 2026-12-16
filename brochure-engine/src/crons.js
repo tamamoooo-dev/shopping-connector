@@ -30,6 +30,7 @@ export const CRONS = {
   brochureResume: CRON_TRIGGERS.brochureResume, // one safe page batch per pending D4D store
   priceFallback: CRON_TRIGGERS.minute, // vision price lanes, while unpriced flyer items wait
   minimarts: CRON_TRIGGERS.brochureResume, // Mini marts: due shops + queued snaps
+  tapboxRecheck: '16 * * * *', // hourly: untapped D4D flyers re-collected once D4D tags them (tapboxRecheck.js)
   retention: '0 3 * * *', // daily storage retention (retention.js isD1RetentionTick)
   digest: '0 5 * * *', // daily health digest (ops/digest.js DIGEST_HOUR_UTC)
   backup: '0 2 * * SUN', // weekly D1 export to R2 (backup.js isBackupStartTick)

@@ -71,6 +71,7 @@ import { createD1PriceAlertStore, createEnrichmentFeed } from './priceAlert/stor
 import { createSelfDispatcher, minuteTick as priceAlertMinuteTick } from './priceAlert/schedule.js';
 import { runMaintenance } from './registry/lifecycle.js';
 import { createPipeline } from './pipeline.js';
+import { isTapboxRecheckTick, runTapboxRecheck } from './tapboxRecheck.js';
 import { createServiceBindingSearchClient } from './searchClient.js';
 import { createD4dOffersSource } from './offers/d4dOffers.js';
 import { isD1RetentionTick, pruneStoredBytes } from './retention.js';
@@ -691,6 +692,23 @@ const worker = {
           console.error('brochure-engine minimarts unavailable', err?.message || String(err));
         }),
       );
+      // Hourly tap-box re-check (tapboxRecheck.js, 2026-12-16): a current D4D
+      // flyer stored before D4D marked its products is collected again as soon
+      // as D4D's page has tap boxes, instead of waiting for the next 06:00 run.
+      if (isTapboxRecheckTick(event.scheduledTime || Date.now())) {
+        ctx.waitUntil(
+          runTapboxRecheck(buildContext(env), {
+            registry,
+            dispatchStore: createServiceBindingDispatcher({ self: env.SELF, ingestSecret: env.INGEST_SECRET }),
+          })
+            .then((report) => console.log('brochure-engine tap-box re-check', JSON.stringify({
+              untapped: report.untapped, checked: report.checked, dispatched: report.dispatched, failed: report.failed,
+            })))
+            .catch((err) => {
+              console.error('brochure-engine tap-box re-check unavailable', err?.message || String(err));
+            }),
+        );
+      }
       return;
     }
 

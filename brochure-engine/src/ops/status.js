@@ -948,6 +948,7 @@ export const CRON_SOURCE = {
   digest: { action: 'cron:digest' },
   backup: { action: 'cron:backup' },
   minimarts: { action: 'cron:minimarts' },
+  tapboxRecheck: { action: 'cron:tapboxRecheck' },
   priceFallback: { action: 'price-fallback' },
   watches: { action: 'watch_runs', watchRounds: true },
 };
