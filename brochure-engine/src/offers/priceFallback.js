@@ -92,7 +92,15 @@ export function consecutiveAgreement(readings) {
 // --- D4D description evidence --------------------------------------------------------
 const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
-const UNIT_AFTER = /^\s*(?:kg|g|gm|gms|gr|ml|l|lt|ltr|ltrs|litre|liter|pcs|pc|x|%|'s|s\b|كجم|كج|كغ|كيلو|غ|غم|غرام|جم|مل|لتر|حبة|قطعة|×)/i;
+// A unit must end where its word ends (2026-12-16): "4-75 ملوخية" is a price
+// (ملوخية starts like مل, ml), and so are "23-99 غسول" (غ, grams) and
+// "8.99 lemon" (l). Without the boundary those prices were dropped and Claude's
+// right readings refused as current_not_in_description.
+const UNIT_AFTER = new RegExp(
+  "^\\s*(?:(?:kg|gms|gm|gr|g|ml|ltrs|ltr|lt|litre|liter|l|pcs|pc|x)(?![a-z])|%|'s|s\\b|×"
+    + '|(?:كيلوجرام|كيلوغرام|كيلو|كجم|كغ|كج|جرام|غرام|غم|جم|غ|ملل|مل|لترات|لتر|حبات|حبة|قطعة)(?![\\u0621-\\u064A]))',
+  'i',
+);
 
 function normalizeDigits(text) {
   return String(text || '')

@@ -91,6 +91,13 @@ const nikaiDesc = 'nikai\n43"\nmonthly payment\n1099\nnow\n224.75 4 899\nالم�
 assert.deepEqual(checkAgainstDescription(nikaiDesc, r(899, 1099)), { ok: true, current: 899, old: 1099 });
 assert.deepEqual(checkAgainstDescription(nikaiDesc, r(899)), { ok: true, current: 899, old: null }, 'the next number must be on the same line');
 
+// A unit ends where its word ends: these are prices, not 4.75 ml / 23.99 g / 8.99 l.
+assert.deepEqual(descriptionNumbers('5.99 freshly fucked 4-75 ملوخية مونتانا'), [5.99, 4.75], 'ملوخية is not مل');
+assert.deepEqual(descriptionNumbers('500ml each 45.75 23-99 غسول فم'), [45.75, 23.99], 'غسول is not غ');
+assert.deepEqual(descriptionNumbers('fairy 8.99 lemon 10 large'), [8.99, 10], 'lemon is not l');
+assert.deepEqual(descriptionNumbers('tuna 3 حبات 90 غ 1.5 كيلو 2 كيلوجرام 2x750ml 1.5l'), [], 'real units still are units');
+assert.deepEqual(decideOneReading({ current_price: 4.75, old_price: 5.99 }, 'montana molokhia 5.99 freshly 4-75 ملوخية مونتانا').price, 4.75);
+
 // --- one reading (Claude on the PC) ----------------------------------------------------
 assert.deepEqual(decideOneReading({ current_price: 40, old_price: 57.99 }, gentoDesc),
   { status: 'accepted', price: 40, oldPrice: 57.99, reading: r(40, 57.99) }, 'one reading is enough for Claude');
