@@ -72,6 +72,7 @@ import { createSelfDispatcher, minuteTick as priceAlertMinuteTick } from './pric
 import { runMaintenance } from './registry/lifecycle.js';
 import { createPipeline } from './pipeline.js';
 import { isTapboxRecheckTick, runTapboxRecheck } from './tapboxRecheck.js';
+import { isStaleRecheckTick, runStaleRecheck } from './staleRecheck.js';
 import { createServiceBindingSearchClient } from './searchClient.js';
 import { createD4dOffersSource } from './offers/d4dOffers.js';
 import { isD1RetentionTick, pruneStoredBytes } from './retention.js';
@@ -706,6 +707,21 @@ const worker = {
             })))
             .catch((err) => {
               console.error('brochure-engine tap-box re-check unavailable', err?.message || String(err));
+            }),
+        );
+      }
+      // Wednesday's stale-store check (staleRecheck.js, 2026-12-16): every 2
+      // hours, a store the Ops Console shows STALE is ingested again.
+      if (isStaleRecheckTick(event.scheduledTime || Date.now())) {
+        ctx.waitUntil(
+          runStaleRecheck(buildContext(env), {
+            dispatchStore: createServiceBindingDispatcher({ self: env.SELF, ingestSecret: env.INGEST_SECRET }),
+          })
+            .then((report) => console.log('brochure-engine stale-store check', JSON.stringify({
+              stale: report.stale, dispatched: report.dispatched, failed: report.failed,
+            })))
+            .catch((err) => {
+              console.error('brochure-engine stale-store check unavailable', err?.message || String(err));
             }),
         );
       }
