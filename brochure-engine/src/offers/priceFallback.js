@@ -142,8 +142,14 @@ export function checkAgainstDescription(description, candidate) {
     return { ok: true, current: candidate.current, old: candidate.old };
   }
   const isLower = (n) => n < candidate.current - 0.01 && n >= 0.4 * candidate.current;
+  // "Right after" = the next number on the SAME line of D4D's text: a TV's
+  // "224.75 4 899" line is followed, lines later, by a "#849" reward code.
+  const nextLower = (line) => {
+    const nums = descriptionNumbers(line);
+    return nums.some((n, i) => eq(n, candidate.current) && i + 1 < nums.length && isLower(nums[i + 1]));
+  };
   const lower = descriptionNumbers(description, { decimalsOnly: true }).some(isLower)
-    || all.some((n, i) => eq(n, candidate.current) && i + 1 < all.length && isLower(all[i + 1]));
+    || String(description || '').split('\n').some(nextLower);
   if (lower) return { ok: false, reason: 'lower_price_in_description' };
   return { ok: true, current: candidate.current, old: null };
 }

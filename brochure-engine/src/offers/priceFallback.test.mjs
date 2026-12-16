@@ -86,6 +86,10 @@ assert.deepEqual(checkAgainstDescription(gentoDesc, r(40, 57.99)), { ok: true, c
 assert.deepEqual(checkAgainstDescription(gentoDesc, r(40)), { ok: true, current: 40, old: null }, 'a lower price BEFORE the candidate is not a swap');
 assert.deepEqual(checkAgainstDescription('qamra bbq grill للحبة each 55 40', r(40, 55)), { ok: true, current: 40, old: 55 });
 assert.equal(checkAgainstDescription('trolley each 200 150 100', r(200)).reason, 'lower_price_in_description');
+// Al Wafa's Nikai TV (live): 899 is the price; "#849" lines later is a reward code, not a price after it.
+const nikaiDesc = 'nikai\n43"\nmonthly payment\n1099\nnow\n224.75 4 899\nالمكافآت الوفاء\nrewards\n#849\nnikai 43in smart led tv';
+assert.deepEqual(checkAgainstDescription(nikaiDesc, r(899, 1099)), { ok: true, current: 899, old: 1099 });
+assert.deepEqual(checkAgainstDescription(nikaiDesc, r(899)), { ok: true, current: 899, old: null }, 'the next number must be on the same line');
 
 // --- one reading (Claude on the PC) ----------------------------------------------------
 assert.deepEqual(decideOneReading({ current_price: 40, old_price: 57.99 }, gentoDesc),
