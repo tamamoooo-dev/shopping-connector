@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   checkAgainstDescription,
   consecutiveAgreement,
+  decideOneReading,
   decidePrice,
   descriptionNumbers,
   drainPriceFallback,
@@ -65,6 +66,35 @@ assert.equal(stableSwap.status, 'rejected', 'stable agreement on the crossed-out
 assert.equal(stableSwap.reason, 'lower_price_in_description');
 assert.deepEqual(decidePrice([r(30, 44.99), r(30, 44.99)], diapersDesc), { status: 'accepted', price: 30, oldPrice: 44.99 });
 assert.equal(decidePrice([r(30), r(31), r(30), r(31)], diapersDesc).reason, 'no_agreement');
+
+// --- Othaim, flyer 817205 / 814028 (2026-12-16): live D4D descriptions --------------
+// D4D writes Othaim's raised halalas with a dash: "24-99" is 24.99.
+const gladeDesc = '1 free per pack معطر جو جلید ورد glade air freshener rose 37.99 24-99';
+assert.deepEqual(descriptionNumbers(gladeDesc), [1, 37.99, 24.99], '"24-99" reads as 24.99');
+assert.deepEqual(descriptionNumbers('signal fruity kids 2-6 2-6 signal 50ml each 15.99 10-99'), [2, 6, 2, 6, 15.99, 10.99],
+  'a dash before ONE digit is not a decimal (ages 2-6)');
+assert.deepEqual(descriptionNumbers('fairy dishwashing tablets -0-6-6-0 45pcs each 97.99 50'), [0, 6, 6, 0, 97.99, 50].filter((n) => n > 0),
+  'a run of dashes is not a price');
+assert.deepEqual(checkAgainstDescription(gladeDesc, r(24.99, 37.99)), { ok: true, current: 24.99, old: 37.99 },
+  'the price Mistral read right (refused before as current_not_in_description) is accepted');
+assert.equal(checkAgainstDescription(gladeDesc, r(37.99)).reason, 'lower_price_in_description',
+  'the crossed-out 37.99 is still caught, now that 24-99 is a price');
+// A lower WHOLE-riyal price right after the candidate: Gento went live at 57.99, the flyer says 40.
+const gentoDesc = 'gento detergent blue original scent power of 28 التكيس 7kg per bag 57.99 40\nothaim markets';
+assert.equal(checkAgainstDescription(gentoDesc, r(57.99)).reason, 'lower_price_in_description', 'Gento: 57.99 is the crossed-out price');
+assert.deepEqual(checkAgainstDescription(gentoDesc, r(40, 57.99)), { ok: true, current: 40, old: 57.99 });
+assert.deepEqual(checkAgainstDescription(gentoDesc, r(40)), { ok: true, current: 40, old: null }, 'a lower price BEFORE the candidate is not a swap');
+assert.deepEqual(checkAgainstDescription('qamra bbq grill للحبة each 55 40', r(40, 55)), { ok: true, current: 40, old: 55 });
+assert.equal(checkAgainstDescription('trolley each 200 150 100', r(200)).reason, 'lower_price_in_description');
+
+// --- one reading (Claude on the PC) ----------------------------------------------------
+assert.deepEqual(decideOneReading({ current_price: 40, old_price: 57.99 }, gentoDesc),
+  { status: 'accepted', price: 40, oldPrice: 57.99, reading: r(40, 57.99) }, 'one reading is enough for Claude');
+assert.equal(decideOneReading({ current_price: 57.99, old_price: null }, gentoDesc).reason, 'lower_price_in_description');
+assert.equal(decideOneReading({ current_price: 41 }, gentoDesc).reason, 'current_not_in_description', 'D4D must still print it');
+assert.equal(decideOneReading({}, gentoDesc).reason, 'no_price_read', 'an empty reading prices nothing');
+assert.equal(decideOneReading(undefined, gentoDesc).reason, 'no_price_read');
+assert.equal(decideOneReading({ current_price: 40 }, null).reason, 'current_not_in_description', 'no description: refused');
 
 // --- the key pool: its own keys first, then the shared pool (2026-09-24) -----------
 {

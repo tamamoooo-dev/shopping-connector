@@ -740,6 +740,14 @@ const worker = {
           if (!cfg.lanes || !context.mistralPools.ministral14.some((slot) => slot.key)) return;
           const today = marketDate();
           if (!(await context.offerStore.hasPricePending({ currentOn: today }))) return;
+          // The Vision reader switch decides who reads this queue too (owner,
+          // 2026-12-16: "i did choose claude + claude is the default"): while
+          // Claude on the PC reads Stage 1, it reads the unpriced products with
+          // it (engine.js /vision/reader/queue), and Mistral stands aside. Mistral
+          // reads them when the switch says Mistral, or the PC is off, failing
+          // or limited (visionReader.js whoReadsVision).
+          const gate = await visionReaderGate({ objectStore: context.objectStore, db: env.DB }).catch(() => null);
+          if (gate?.reader === 'haiku') return;
           const dispatch = createPriceFallbackDispatcher({ self: env.SELF, ingestSecret: env.INGEST_SECRET });
           const minute = new Date(event.scheduledTime || Date.now()).getUTCMinutes();
           const lines = await Promise.all(priceFallbackLanes(cfg.lanes, minute).map(({ shard, shards }) =>

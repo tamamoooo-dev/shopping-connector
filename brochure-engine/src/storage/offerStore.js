@@ -450,7 +450,8 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
                     % 4294967296) / 65536) % ? = ?
             ORDER BY p.valid_to ASC, p.detected_at ASC LIMIT ?`,
         )
-        .bind(currentOn, n, k, Math.max(1, Math.min(Number(limit) || 10, 50)))
+        // 200: the PC reader's queue asks for up to 200 crops at once.
+        .bind(currentOn, n, k, Math.max(1, Math.min(Number(limit) || 10, 200)))
         .all();
       return results || [];
     },

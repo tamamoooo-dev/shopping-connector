@@ -9,8 +9,11 @@
 // THE CONTRACT (each rule is load-bearing):
 //   • A D4D price is authoritative whenever it exists. Only unpriced records
 //     reach this module, and an offer row D4D has priced is never touched.
-//   • One reader: Ministral 3 14B (mistralKeys.js `ministral14` pool). Never
-//     Medium, Small or OCR.
+//   • Who reads follows the Vision reader switch (offers/visionReader.js,
+//     2026-12-16): Claude on the PC reads this queue with Stage 1 (one reading,
+//     decideOneReading), and the Mistral lanes here read it only while that
+//     switch hands Vision to Mistral. Mistral's reader is Ministral 3 14B
+//     (mistralKeys.js `ministral14` pool). Never Medium, Small or OCR.
 //   • A single reading is never enough. The same crop is read repeatedly until
 //     TWO CONSECUTIVE readings return the same current price (±0.01), up to a
 //     bounded maximum. No agreement -> rejected, never guessed.
@@ -98,17 +101,25 @@ function normalizeDigits(text) {
     .replace(/٫/g, '.');
 }
 
-// Price-like numbers printed in the description: every number not followed by
-// a pack/size unit. `decimalsOnly` keeps only 12.95-shaped ones (the shape a
-// competing price has; bare integers are too often sizes and counts).
+// Price-like numbers printed in the description, in order: every number not
+// followed by a pack/size unit. `decimalsOnly` keeps only 12.95-shaped ones
+// (the shape a competing price has; bare integers are too often sizes and
+// counts).
+//
+// "24-99" is 24.99 (2026-12-16): D4D's OCR writes Othaim's sale prices, whose
+// halalas are printed small and raised, with a dash. Othaim flyer 814028 lost
+// 188 of its 207 unpriced products to current_not_in_description although
+// Mistral had read every one right ("37.99 24-99" read 24.99, old 37.99).
+// Only a dash followed by exactly two digits counts, so "2-6" (ages) and
+// "-0-6-6-0" stay separate numbers.
 export function descriptionNumbers(description, { decimalsOnly = false } = {}) {
   const text = normalizeDigits(description);
   const out = [];
-  for (const m of text.matchAll(/\d{1,5}(?:[.,]\d{1,2})?/g)) {
+  for (const m of text.matchAll(/\d{1,5}(?:[.,]\d{1,2}|-\d{2}(?![\d-]))?/g)) {
     const token = m[0];
     if (UNIT_AFTER.test(text.slice(m.index + token.length))) continue;
-    if (decimalsOnly && !/[.,]\d/.test(token)) continue;
-    const value = Number(token.replace(',', '.'));
+    if (decimalsOnly && !/[.,-]\d/.test(token)) continue;
+    const value = Number(token.replace(/[,-]/, '.'));
     if (value > 0) out.push(value);
   }
   return out;
@@ -118,7 +129,10 @@ export function descriptionNumbers(description, { decimalsOnly = false } = {}) {
 // reason }. The candidate current price must be printed there. An agreed old
 // price is kept only if it is printed too (else dropped). With no old price
 // kept, a LOWER printed price means the candidate may be the crossed-out one:
-// rejected.
+// rejected. That covers a lower 12.95-shaped price anywhere, and (2026-12-16)
+// a lower whole-riyal price printed RIGHT AFTER the candidate: flyers print the
+// crossed-out price first, and "7kg per bag 57.99 40" had Gento go live at
+// 57.99 instead of 40 (19 of Othaim's first 51 accepted prices that day).
 export function checkAgainstDescription(description, candidate) {
   const all = descriptionNumbers(description);
   if (!all.some((n) => eq(n, candidate.current))) {
@@ -127,8 +141,9 @@ export function checkAgainstDescription(description, candidate) {
   if (candidate.old != null && all.some((n) => eq(n, candidate.old))) {
     return { ok: true, current: candidate.current, old: candidate.old };
   }
-  const lower = descriptionNumbers(description, { decimalsOnly: true })
-    .some((n) => n < candidate.current - 0.01 && n >= 0.4 * candidate.current);
+  const isLower = (n) => n < candidate.current - 0.01 && n >= 0.4 * candidate.current;
+  const lower = descriptionNumbers(description, { decimalsOnly: true }).some(isLower)
+    || all.some((n, i) => eq(n, candidate.current) && i + 1 < all.length && isLower(all[i + 1]));
   if (lower) return { ok: false, reason: 'lower_price_in_description' };
   return { ok: true, current: candidate.current, old: null };
 }
@@ -141,6 +156,58 @@ export function decidePrice(readings, description) {
   const checked = checkAgainstDescription(description, agreed);
   if (!checked.ok) return { status: 'rejected', reason: checked.reason, candidate: agreed.current };
   return { status: 'accepted', price: checked.current, oldPrice: checked.old };
+}
+
+// ONE reading -> the same decision shape (2026-12-16). Claude on the PC reads
+// the unpriced queue too, under the Vision reader switch (offers/visionReader.js;
+// owner: "i did choose claude + claude is the default"), and Claude reads each
+// crop once ("we agree on one reading", 2026-11-19). Its reading keeps the
+// current and the crossed-out price apart (498/499 D4D prices matched, never
+// swapped, 2026-11-19), so the agreement step, which was there for Ministral's
+// swaps, is not asked of it; D4D's description must still print the price.
+export function decideOneReading(reading, description) {
+  const candidate = priceReading(reading);
+  if (!candidate) return { status: 'rejected', reason: 'no_price_read', reading: null };
+  const checked = checkAgainstDescription(description, candidate);
+  if (!checked.ok) return { status: 'rejected', reason: checked.reason, candidate: candidate.current, reading: candidate };
+  return { status: 'accepted', price: checked.current, oldPrice: checked.old, reading: candidate };
+}
+
+// A decided queue row -> its outcome, saved: 'accepted' (a normal offer row,
+// price_source 'vision'), 'superseded' (D4D priced the product meanwhile: D4D
+// wins and its row is kept), or 'rejected' (with the reason, or 'unbuildable').
+// One place for the Mistral drain and Claude's readings.
+export async function settlePricePending(offerStore, row, decision, { audit = null, at }) {
+  if (decision.status !== 'accepted') {
+    await offerStore.resolvePricePending(row.id, { status: 'rejected', reason: decision.reason, audit, at });
+    return 'rejected';
+  }
+  const existing = await offerStore.getById(row.id);
+  if (existing && existing.price_source == null) {
+    await offerStore.resolvePricePending(row.id, { status: 'superseded', reason: 'd4d_priced', audit, at });
+    return 'superseded';
+  }
+  const offer = offerFromAcceptedPrice(JSON.parse(row.raw_json), {
+    store: row.store,
+    region: row.region,
+    source: row.source,
+    detectedAt: row.detected_at,
+    price: decision.price,
+    oldPrice: decision.oldPrice,
+  });
+  if (!offer) {
+    await offerStore.resolvePricePending(row.id, { status: 'rejected', reason: 'unbuildable', audit, at });
+    return 'unbuildable';
+  }
+  await offerStore.upsertMany([offerToRow(offer)]);
+  await offerStore.resolvePricePending(row.id, {
+    status: 'accepted',
+    price: decision.price,
+    oldPrice: decision.oldPrice,
+    audit,
+    at,
+  });
+  return 'accepted';
 }
 
 // --- the drain ------------------------------------------------------------------------
@@ -310,45 +377,19 @@ export async function drainPriceFallback(
     }
 
     const audit = { readings: readings.map((r) => (r ? [r.current, r.old] : null)), model, temperature };
-    if (decision.status === 'accepted') {
-      // D4D wins: if the source has priced this product meanwhile, keep its row.
-      const existing = await offerStore.getById(row.id);
-      if (existing && existing.price_source == null) {
-        await offerStore.resolvePricePending(row.id, { status: 'superseded', reason: 'd4d_priced', audit, at: now() });
-        report.superseded += 1;
-        continue;
-      }
-      const offer = offerFromAcceptedPrice(raw, {
-        store: row.store,
-        region: row.region,
-        source: row.source,
-        detectedAt: row.detected_at,
-        price: decision.price,
-        oldPrice: decision.oldPrice,
-      });
-      if (!offer) {
-        await offerStore.resolvePricePending(row.id, { status: 'rejected', reason: 'unbuildable', audit, at: now() });
-        report.rejected += 1;
-        bump('unbuildable');
-        continue;
-      }
-      await offerStore.upsertMany([offerToRow(offer)]);
-      await offerStore.resolvePricePending(row.id, {
-        status: 'accepted',
-        price: decision.price,
-        oldPrice: decision.oldPrice,
-        audit,
-        at: now(),
-      });
+    // D4D wins: if the source has priced this product meanwhile, its row is kept.
+    const outcome = await settlePricePending(offerStore, row, decision, { audit, at: now() });
+    if (outcome === 'superseded') {
+      report.superseded += 1;
+    } else if (outcome === 'accepted') {
       report.accepted += 1;
       // The reading that completed the agreement IS a full extraction: keep it.
       const agreed = consecutiveAgreement(readings);
       const reply = replies[(agreed?.at || replies.length) - 1];
       if (reply != null) report.observations[row.id] = visionObservationFromReply(reply, { model });
     } else {
-      await offerStore.resolvePricePending(row.id, { status: 'rejected', reason: decision.reason, audit, at: now() });
       report.rejected += 1;
-      bump(decision.reason);
+      bump(outcome === 'unbuildable' ? 'unbuildable' : decision.reason);
     }
   }
   report.keyUsage = keyChain?.snapshot?.() || []; // masked: ids + status, never key material

@@ -13,7 +13,7 @@ import { ENRICHMENT_VISION_PROMPT } from './enrichmentPrompt.js';
 import { writeClaudeAccount } from '../readerAccount.js';
 import { drainEnrichment } from './enrich.js';
 import { handleRequest } from '../engine.js';
-import { buildOffer, offerToRow } from './contract.js';
+import { buildOffer, offerToRow, pricePendingRow } from './contract.js';
 import { createKeyChain } from './mistralKeys.js';
 import { createD1OfferStore } from '../storage/offerStore.js';
 import { createD1EnrichStore } from '../storage/enrichStore.js';
@@ -189,7 +189,7 @@ console.log('saving, one reading (real SQL):');
   console.log('the routes:');
   const audits = [];
   const ctx = {
-    ingestSecret: 's3cret', db, enrichStore, objectStore: null, extractionStrategy: 'vision-first',
+    ingestSecret: 's3cret', db, enrichStore, offerStore, objectStore: null, extractionStrategy: 'vision-first',
     opsStore: { async record(row) { audits.push(row); } },
   };
   const call = (path, init = {}) => handleRequest(new Request(`https://engine.test${path}`, {
@@ -227,6 +227,44 @@ console.log('saving, one reading (real SQL):');
   ok(liveRun.accounts?.main?.state === 'signin', "and each Claude account's state");
   const audit = audits.find((a) => a.action === 'reader:vision');
   ok(audit?.offers === 3 && audit.ok === true && audit.elapsed_ms === 4000, 'one audit row for the run, with its totals');
+
+  console.log('unpriced products, read by Claude too (owner, 2026-12-16):');
+  // Othaim 817205: D4D sent every product at 0.000. Live descriptions.
+  const unpricedRaw = (offerId, description) => ({
+    offerId, flyerRef: '817205', pageRef: 'p9', price: '0.000', wasPrice: '0.000', description,
+    imageUrl: `https://cdn.test/${offerId}.jpg`, validFrom: today, validTo: nextWeek, storeWords: ['Othaim'],
+  });
+  const at = { store: 'othaim', region: 'central', source: 'd4d', detectedAt: `${today}T04:46:30.000Z` };
+  const gento = pricePendingRow(unpricedRaw('103313816', 'gento detergent blue original scent 7kg per bag 57.99 40\nothaim markets'), at);
+  const glade = pricePendingRow(unpricedRaw('103313900', 'glade air freshener rose 37.99 24-99'), at);
+  const bonux = pricePendingRow(unpricedRaw('103313813', 'bonux 3 in 1 auto clean & fresh 4kg per bag 38.99 27-99'), at);
+  await offerStore.upsertPricePending([gento, glade, bonux]);
+  const q2 = await (await call('/vision/reader/queue?crops=10')).json();
+  ok(q2.offers.slice(0, 3).every((o) => o.unpriced === true && o.price === null) && q2.offers.length === 3,
+    'the queue hands the unpriced products out first, with no D4D price');
+  const pricedPost = await (await call('/vision/reader/readings', {
+    method: 'POST',
+    body: JSON.stringify({ readings: [
+      { id: gento.id, reading: { crop: 1, name_en: 'Gento Detergent Blue Original Scent', brand: 'Gento', package_size: '7kg', current_price: 40, old_price: 57.99 } },
+      { id: glade.id, reading: { crop: 2, name_en: 'Glade Air Freshener Rose', brand: 'Glade', current_price: 24.99, old_price: 37.99 } },
+      { id: bonux.id, reading: { crop: 3, name_en: 'Bonux 3 in 1', brand: 'Bonux', current_price: 38.99, old_price: null } },
+    ] }),
+  })).json();
+  ok(pricedPost.post.priced === 2 && pricedPost.post.refused === 1, 'two priced from one reading each, one refused');
+  const gentoOffer = raw.prepare('SELECT price, old_price, price_source FROM offers WHERE id = ?').get(gento.id);
+  ok(gentoOffer?.price === 40 && gentoOffer.old_price === 57.99 && gentoOffer.price_source === 'vision',
+    'Gento is on a card at 40 (not the crossed-out 57.99)');
+  ok(raw.prepare('SELECT price FROM offers WHERE id = ?').get(glade.id)?.price === 24.99, 'D4D\'s "24-99" backs 24.99');
+  const gentoQueue = raw.prepare('SELECT status, price, audit_json FROM price_pending WHERE id = ?').get(gento.id);
+  ok(gentoQueue.status === 'accepted' && JSON.parse(gentoQueue.audit_json).model === HAIKU_VISION_MODEL,
+    'the queue row records the price and that Claude read it');
+  const bonuxQueue = raw.prepare('SELECT status, reason FROM price_pending WHERE id = ?').get(bonux.id);
+  ok(bonuxQueue.status === 'rejected' && bonuxQueue.reason === 'lower_price_in_description' && !raw.prepare('SELECT 1 FROM offers WHERE id = ?').get(bonux.id),
+    'a crossed-out price read as current is refused: no card');
+  ok(raw.prepare('SELECT name FROM offer_enrichments WHERE id = ?').get(gento.id)?.name === 'Gento Detergent Blue Original Scent',
+    'the same reading names the new card (no second call)');
+  ok(!raw.prepare('SELECT 1 FROM offer_enrichments WHERE id = ?').get(bonux.id), 'a refused product gets no reading saved');
+  ok((await (await call('/vision/reader/queue?crops=10')).json()).offers.length === 0, 'decided once: nothing handed out again');
 
   console.log('re-reading a wrong reading (owner, 2026-11-19):');
   const fixed = { id: ids['101'], reading: { name_en: 'Fairy Original Dishwashing Liquid', brand: 'Fairy', package_size: '400ml', current_price: 5.95 } };

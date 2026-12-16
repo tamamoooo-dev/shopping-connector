@@ -545,7 +545,7 @@ export function createMemoryOfferStore({
           !(rows.has(p.id) && rows.get(p.id).price_source == null))
         .sort((a, b) => String(a.valid_to).localeCompare(String(b.valid_to)) ||
           String(a.detected_at).localeCompare(String(b.detected_at)))
-        .slice(0, Math.max(1, Math.min(Number(limit) || 10, 50)));
+        .slice(0, Math.max(1, Math.min(Number(limit) || 10, 200)));
     },
     async resolvePricePending(id, { status, price = null, oldPrice = null, reason = null, audit = null, at }) {
       const p = pending.get(id);

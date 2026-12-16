@@ -21,7 +21,7 @@ import { finishPcFlyer, pcFlyerStatus, pcFlyerTarget, savePcFlyerPage } from './
 import { rowToOffer, offerRelevance, queryTokens, relevanceScore } from './offers/contract.js';
 import { drainEnrichment, drainOcrEnrichment, applyEnrichment, DEFAULT_MODEL } from './offers/enrich.js';
 import { drainVisionVerification } from './offers/visionVerification.js';
-import { drainPriceFallback } from './offers/priceFallback.js';
+import { decideOneReading, drainPriceFallback, settlePricePending } from './offers/priceFallback.js';
 import { rebuildRow, summarize } from './offers/rebuild.js';
 import { readVisionModelSetting } from './offers/visionModel.js';
 import {
@@ -515,7 +515,16 @@ export async function handleRequest(request, ctx) {
       }
       const asked = Number(url.searchParams.get('crops'));
       const limit = Number.isFinite(asked) && asked >= 1 ? Math.min(VISION_READER_MAX_QUEUE, Math.floor(asked)) : 100;
-      const rows = await ctx.enrichStore.listDebris({ currentOn: todayISO(), limit });
+      // The unpriced queue first (2026-12-16, owner: "i did choose claude +
+      // claude is the default"): a product D4D sent without a price is not on
+      // a card until a reading prices it, so it goes before the crops waiting
+      // for a name. `price: null`: no D4D price, so no second read is asked.
+      const unpriced = ctx.offerStore?.listPricePending
+        ? await ctx.offerStore.listPricePending({ currentOn: todayISO(), limit }).catch(() => [])
+        : [];
+      const rows = unpriced.length < limit
+        ? await ctx.enrichStore.listDebris({ currentOn: todayISO(), limit: limit - unpriced.length })
+        : [];
       return json({
         mode: 'haiku',
         account,
@@ -527,7 +536,10 @@ export async function handleRequest(request, ctx) {
         // A difficult crop is read once more on its own, told D4D's price
         // (offers/secondRead.js; at most 5% of a run's crops).
         secondPrompt: VISION_READER_SECOND_TEMPLATE,
-        offers: rows.map((r) => ({ id: r.id, imageUrl: r.image_url, price: r.price ?? null })),
+        offers: [
+          ...unpriced.map((p) => ({ id: p.id, imageUrl: p.image_url, price: null, unpriced: true })),
+          ...rows.map((r) => ({ id: r.id, imageUrl: r.image_url, price: r.price ?? null })),
+        ],
       });
     }
 
@@ -549,7 +561,46 @@ export async function handleRequest(request, ctx) {
       const reread = body.reread === true;
       const started = new Date();
       const readings = body.readings.slice(0, VISION_READER_MAX_READINGS);
-      const observations = observationsFromReadings(readings, { observedAt: started.toISOString() });
+      const observed = observationsFromReadings(readings, { observedAt: started.toISOString() });
+      // Unpriced products (the price_pending queue) are priced from their one
+      // reading first (priceFallback.js decideOneReading: D4D's description
+      // must print the price). An accepted one becomes a normal offer row,
+      // then its reading names it like any other crop; a refused one stays
+      // off the cards with its reason.
+      const priceRows = ctx.offerStore?.pricePendingByIds
+        ? (await ctx.offerStore.pricePendingByIds(Object.keys(observed)).catch(() => [])).filter((p) => p?.status === 'pending')
+        : [];
+      const priced = { accepted: 0, rejected: 0, superseded: 0, reasons: {} };
+      const refusedIds = new Set();
+      for (const row of priceRows) {
+        const reading = readings.find((r) => typeof r?.id === 'string' && r.id.trim() === row.id)?.reading;
+        let description = null;
+        try {
+          description = JSON.parse(row.raw_json)?.description ?? null;
+        } catch {
+          description = null;
+        }
+        const decision = decideOneReading(reading, description);
+        const audit = {
+          readings: [decision.reading ? [decision.reading.current, decision.reading.old] : null],
+          model: HAIKU_VISION_MODEL,
+          reader: 'pc',
+        };
+        const outcome = await settlePricePending(ctx.offerStore, row, decision, { audit, at: new Date().toISOString() })
+          .catch(() => 'failed');
+        if (outcome === 'accepted' || outcome === 'superseded') {
+          priced[outcome] += 1;
+        } else {
+          refusedIds.add(row.id);
+          if (outcome !== 'failed') {
+            priced.rejected += 1;
+            const why = outcome === 'unbuildable' ? 'unbuildable' : decision.reason;
+            priced.reasons[why] = (priced.reasons[why] || 0) + 1;
+          }
+        }
+      }
+      if (priced.accepted) await markBrowseChanged(ctx).catch(() => {});
+      const observations = Object.fromEntries(Object.entries(observed).filter(([id]) => !refusedIds.has(id)));
       const ids = Object.keys(observations);
       let report = null;
       if (ids.length) {
@@ -582,6 +633,8 @@ export async function handleRequest(request, ctx) {
         saved: report?.stored ?? 0,
         published: report?.enriched ?? 0,
         failed: report?.failed ?? 0,
+        // Unpriced products this post priced or refused.
+        ...(priceRows.length ? { priced: priced.accepted, refused: priced.rejected, superseded: priced.superseded, reasons: priced.reasons } : {}),
       };
       const pcRun = body.run && typeof body.run === 'object' && !Array.isArray(body.run) ? body.run : null;
       // Every other post carries the run so far (2026-12-02, the ops card's

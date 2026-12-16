@@ -13,7 +13,16 @@
 // reading through the SAME Stage-1 path a Mistral reading takes
 // (drainEnrichment with a ready observation: validation, Business
 // Acceptance, publish, evidence), so a Haiku card and a Mistral card are made
-// alike. Price stays D4D's: Vision never sets a card's price.
+// alike. Price stays D4D's: Vision never changes a price D4D sent.
+//
+// The UNPRICED queue follows this switch too (2026-12-16, owner: "i did choose
+// claude + claude is the default"). Othaim's flyer 817205 came from D4D with
+// no price on any of its 757 products, which never reach Stage 1 (offers holds
+// priced rows only), so Claude stood idle while Mistral's price lanes read
+// them at ~5 a minute. Now the queue hands those products to the PC first
+// (price null), a reading posted for one is priced by
+// priceFallback.js decideOneReading (D4D's description must print the price),
+// and the Mistral lanes (index.js) read them only while Mistral reads Vision.
 //
 // ONE READING. Each crop is read once. A Haiku reading's Stage-2 queue row is
 // closed at once (attempts = STAGE_TWO_MAX_ATTEMPTS), so the verification
