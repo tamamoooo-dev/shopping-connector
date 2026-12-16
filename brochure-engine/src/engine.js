@@ -59,7 +59,7 @@ import {
   MAX_WATCHES_TOTAL,
   MAX_WATCH_ROWS,
 } from './monitor.js';
-import { getHotspotsDoc } from './hotspots.js';
+import { getHotspotsDoc, hotspotsMaxAge } from './hotspots.js';
 import { getBrowseSummaryDoc, getBrowseOffersDoc } from './browse/api.js';
 import { classifyArchivedProduct } from './knowledge/classification.js';
 import { detectBrand } from './browse/brands.js';
@@ -585,6 +585,7 @@ export async function handleRequest(request, ctx) {
           readings: [decision.reading ? [decision.reading.current, decision.reading.old] : null],
           model: HAIKU_VISION_MODEL,
           reader: 'pc',
+          ...(decision.anchor ? { anchor: decision.anchor } : {}),
         };
         const outcome = await settlePricePending(ctx.offerStore, row, decision, { audit, at: new Date().toISOString() })
           .catch(() => 'failed');
@@ -1397,7 +1398,7 @@ export async function handleRequest(request, ctx) {
     if (!id) return json({ error: "Missing required parameter 'id'." }, 400);
     const { status, doc } = await getHotspotsDoc(ctx, id, { rowToOffer });
     if (doc && doc.offers) doc.note = OFFERS_NOTE;
-    return json(doc, status, { 'Cache-Control': 'public, max-age=3600' });
+    return json(doc, status, { 'Cache-Control': `public, max-age=${hotspotsMaxAge(doc)}` });
   }
 
   // Current brochures (§8). Omit store -> all current (a "this week's flyers" grid).

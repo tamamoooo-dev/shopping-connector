@@ -107,6 +107,22 @@ assert.equal(decideOneReading({}, gentoDesc).reason, 'no_price_read', 'an empty 
 assert.equal(decideOneReading(undefined, gentoDesc).reason, 'no_price_read');
 assert.equal(decideOneReading({ current_price: 40 }, null).reason, 'current_not_in_description', 'no description: refused');
 
+// --- the old-price anchor (owner 2026-12-16): D4D garbled the sale price ---------------
+{
+  // Aljazera's D4D text: the old price clean, the sale price garbled ("8.9", "1999").
+  const aquafina = 'أكوافينا مياه الشرب (٣٠ * ٣٣٠ مل) aquafina bottled drinking water 30 x 330ml 13.50 8.9\naljazera';
+  const paratha = 'الكبير خبز براتا عادي (٢٠ * ٤٠٠ غ) al kabeer plain paratha 20.99 1599';
+  assert.deepEqual(decideOneReading({ current_price: 8.99, old_price: 13.5 }, aquafina),
+    { status: 'accepted', price: 8.99, oldPrice: 13.5, reading: r(8.99, 13.5), anchor: 'old_price' }, 'the printed old price anchors it');
+  assert.equal(decideOneReading({ current_price: 15.99, old_price: 20.99 }, paratha).price, 15.99);
+  assert.equal(decideOneReading({ current_price: 8.99 }, aquafina).reason, 'current_not_in_description', 'no old price read: still refused');
+  assert.equal(decideOneReading({ current_price: 8.99, old_price: 14.5 }, aquafina).reason, 'current_not_in_description', 'old price not printed: refused');
+  assert.equal(decideOneReading({ current_price: 3, old_price: 13.5 }, aquafina).reason, 'current_not_in_description', 'over 75% off: refused');
+  assert.equal(decideOneReading({ current_price: 3.375, old_price: 13.5 }, aquafina).price, 3.38, '75% off exactly still stands');
+  assert.equal(decideOneReading({ current_price: 300, old_price: 330 }, aquafina).reason, 'current_not_in_description', 'a size (330 ml) is no old price');
+  assert.equal(decideOneReading({ current_price: 57.99, old_price: 60 }, gentoDesc).reason, 'lower_price_in_description', 'the swap check is untouched');
+}
+
 // --- the key pool: its own keys first, then the shared pool (2026-09-24) -----------
 {
   const pools = buildMistralPools({ MISTRAL_API_KEY: 'legacy', MISTRAL_OCR_API_KEY: 'ocr', MISTRAL_SMALL_API_KEY: 'small' });

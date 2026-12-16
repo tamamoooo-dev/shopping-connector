@@ -179,12 +179,31 @@ export function decidePrice(readings, description) {
 // current and the crossed-out price apart (498/499 D4D prices matched, never
 // swapped, 2026-11-19), so the agreement step, which was there for Ministral's
 // swaps, is not asked of it; D4D's description must still print the price.
+//
+// The old-price anchor (owner, 2026-12-16: "Yes"): when the sale price is not
+// in D4D's text but the crossed-out price Claude read IS printed there, the
+// reading stands. D4D's OCR garbles some flyers' sale prices ("12.9", "1999",
+// "39 . 99", "16 % 99" at Aljazera) while it prints the old price cleanly, and
+// that left 195 of Claude's right readings without a price (8 of 8 eye-checked
+// right). The printed old price ties the reading to this product; the sale
+// price must be below it and not more than 75% off.
+export const ANCHOR_MIN_SHARE = 0.25;
 export function decideOneReading(reading, description) {
   const candidate = priceReading(reading);
   if (!candidate) return { status: 'rejected', reason: 'no_price_read', reading: null };
   const checked = checkAgainstDescription(description, candidate);
-  if (!checked.ok) return { status: 'rejected', reason: checked.reason, candidate: candidate.current, reading: candidate };
+  if (!checked.ok) {
+    if (checked.reason === 'current_not_in_description' && oldPriceAnchors(description, candidate)) {
+      return { status: 'accepted', price: candidate.current, oldPrice: candidate.old, reading: candidate, anchor: 'old_price' };
+    }
+    return { status: 'rejected', reason: checked.reason, candidate: candidate.current, reading: candidate };
+  }
   return { status: 'accepted', price: checked.current, oldPrice: checked.old, reading: candidate };
+}
+
+function oldPriceAnchors(description, candidate) {
+  if (candidate.old == null || candidate.current < ANCHOR_MIN_SHARE * candidate.old) return false;
+  return descriptionNumbers(description).some((n) => eq(n, candidate.old));
 }
 
 // A decided queue row -> its outcome, saved: 'accepted' (a normal offer row,

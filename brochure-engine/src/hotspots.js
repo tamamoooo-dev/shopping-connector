@@ -167,6 +167,19 @@ export function flyerRefFromUrl(sourceUrl) {
 // flyer whose HTML carried no geometry) simply serves no spots — the next
 // ingest run heals it. `offers` maps offerId -> the same read-API offer shape
 // /offers serves, so the frontend joins a tapped spot with zero extra requests.
+// How long a phone may keep a flyer's hotspots doc (2026-12-16). The geometry
+// never changes, but the offers in it do while the flyer settles: products D4D
+// sent without a price are priced by Vision over the first minutes, and a doc
+// kept an hour showed the owner Othaim's Rabea tea as a bare "شاي" with no
+// price 20 minutes after Claude had priced it. Pending products -> 1 minute;
+// refused ones (a reopen can still price them) -> 10 minutes; all priced -> 1 h.
+export function hotspotsMaxAge(doc) {
+  const offers = doc && doc.offers ? Object.values(doc.offers) : [];
+  if (offers.some((o) => o && o.priceStatus === 'pending')) return 60;
+  if (offers.some((o) => o && o.priceStatus === 'unavailable')) return 600;
+  return 3600;
+}
+
 export async function getHotspotsDoc(ctx, brochureId, { rowToOffer } = {}) {
   const row = await ctx.metadataStore.getById(brochureId);
   if (!row) return { status: 404, doc: { error: 'Brochure not found' } };

@@ -8,7 +8,7 @@
 // (owning the spread's FIRST page) and the plain copy's picture-level
 // data-next-page-coords (owning the FOLLOWING page).
 
-import { parseHotspots, remapHotspotPages, flyerRefFromUrl, getHotspotsDoc } from './hotspots.js';
+import { parseHotspots, remapHotspotPages, flyerRefFromUrl, getHotspotsDoc, hotspotsMaxAge } from './hotspots.js';
 import { rowToOffer } from './offers/contract.js';
 import { createD1OfferStore } from './storage/offerStore.js';
 
@@ -224,6 +224,15 @@ check('flyerRefFromUrl null on non-leaflet URL',
   check('byFlyer joins offer_enrichments and aliases its columns',
     /offer_enrichments/i.test(sql) && /e_name\b/.test(sql) && /e_corroboration\b/.test(sql) && /e_model\b/.test(sql),
     sql);
+}
+
+// How long a phone keeps the doc follows how settled the flyer's prices are.
+{
+  const doc = (...statuses) => ({ offers: Object.fromEntries(statuses.map((s, i) => [i, { price: s ? null : 9.99, priceStatus: s }])) });
+  check('all priced: an hour', hotspotsMaxAge(doc(undefined, undefined)) === 3600);
+  check('a product still pending: a minute', hotspotsMaxAge(doc(undefined, 'unavailable', 'pending')) === 60);
+  check('only refused ones left: ten minutes', hotspotsMaxAge(doc(undefined, 'unavailable')) === 600);
+  check('no doc: an hour', hotspotsMaxAge(null) === 3600);
 }
 
 if (failures) {
