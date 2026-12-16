@@ -24,6 +24,7 @@ import { handleArabicBuilderDebug } from './offers/arabicBuilderDebug.js';
 import { handleRegistryCandidateDebug } from './registry/debug.js';
 import {
   runFanOut,
+  PIPELINE_FANOUT_LANES,
   createServiceBindingDispatcher,
   runEnrichDrain,
   runDrainLanes,
@@ -40,6 +41,7 @@ import {
   HEARTBEAT_LEASE_MS,
   startLeaseHeartbeat,
 } from './scheduler.js';
+import { isD4dRegion } from './collectors/d4dResumable.js';
 import { createD1MetadataStore } from './storage/metadataStore.js';
 import {
   createR2ObjectStore,
@@ -1291,17 +1293,38 @@ const worker = {
         const dispatchStore = createServiceBindingDispatcher({
           self: env.SELF,
           ingestSecret: env.INGEST_SECRET,
+          returnReport: true, // whole reports, so a child's own failure is seen
         });
-        const report = await runFanOut(registry, dispatchStore);
+        // PIPELINE_FANOUT_LANES stores at a time, not all at once (scheduler.js).
+        const report = await runFanOut(registry, dispatchStore, { concurrency: PIPELINE_FANOUT_LANES });
+        const failedStores = report.stores.filter((s) => !s.ok).map((s) => ({ store: s.store, error: s.error }));
         console.log(
           'brochure-engine cron fan-out',
-          JSON.stringify({ dispatched: report.dispatched, ok: report.ok, failed: report.failed }),
+          JSON.stringify({ dispatched: report.dispatched, ok: report.ok, failed: report.failed, failedStores }),
         );
 
         // Price History (Pillar 3) is captured INSIDE each store's ingest
         // child (offers/ingest.js -> recordOfferHistory) — every flyer offer
         // is a price observation, so no separate capture step runs here.
         const ctx = buildContext(env);
+
+        // A D4D store whose child failed (or never answered) goes to the */2
+        // resume tick, which finishes its collection. The child marks its own
+        // job pending on failure, but that write is lost when D1 itself is the
+        // failure, as it was on the 2026-12-16 morning.
+        const requeued = [];
+        for (const s of report.stores) {
+          if (s.ok || (s.result && !(Number(s.result.totals?.failed) > 0))) continue;
+          const provider = registry[s.store];
+          const region = provider && Object.keys(provider.regions).find((r) => isD4dRegion(provider, r));
+          if (!region || !ctx.collectionStore) continue;
+          try {
+            await ctx.collectionStore.markPending(s.store, region, { error: s.error });
+            requeued.push(s.store);
+          } catch (err) {
+            console.error('brochure-engine fan-out requeue failed', s.store, err?.message || String(err));
+          }
+        }
 
         // Watch results are intentionally not re-evaluated during ingest. A
         // completed 07:00/19:00 round is immutable until the next slot.
@@ -1322,9 +1345,15 @@ const worker = {
             failed: report.failed,
             elapsed_ms: Date.now() - t0,
             error: report.stores?.find((s) => !s.ok)?.error || null,
-            detail: { retention: 'daily-03:00-utc' },
+            detail: {
+              retention: 'daily-03:00-utc',
+              lanes: PIPELINE_FANOUT_LANES,
+              ...(failedStores.length ? { failedStores, requeued } : {}),
+            },
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.error('brochure-engine fan-out audit write failed', err?.message || String(err));
+          });
       })(),
     );
   },

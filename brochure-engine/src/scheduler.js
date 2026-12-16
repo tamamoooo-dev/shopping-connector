@@ -30,15 +30,40 @@
 // the registry keys, so adding/removing a provider needs no scheduler change.
 // `dispatchStore(storeId) -> Promise<any>` is the replaceable mechanism; a
 // rejection for one store never blocks the others (Promise.allSettled).
-export async function runFanOut(registry, dispatchStore) {
+//
+// `concurrency` caps how many dispatches are in flight at once (default: all
+// of them, as before). A dispatch that returns a report saying it failed
+// (`failed > 0`) counts as failed too: a child that loses its work still
+// answers HTTP 200, and counting only rejections hid every such failure.
+export async function runFanOut(registry, dispatchStore, { concurrency = Infinity } = {}) {
   const stores = Object.keys(registry);
   const startedAt = new Date().toISOString();
-  const settled = await Promise.allSettled(stores.map((store) => dispatchStore(store)));
+  const settled = new Array(stores.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < stores.length) {
+      const i = next;
+      next += 1;
+      try {
+        settled[i] = { status: 'fulfilled', value: await dispatchStore(stores[i]) };
+      } catch (reason) {
+        settled[i] = { status: 'rejected', reason };
+      }
+    }
+  };
+  const lanes = Number.isFinite(concurrency)
+    ? Math.max(1, Math.min(stores.length, Math.floor(concurrency)))
+    : stores.length;
+  await Promise.all(Array.from({ length: lanes }, lane));
   const perStore = stores.map((store, i) => {
     const r = settled[i];
-    return r.status === 'fulfilled'
-      ? { store, ok: true, result: r.value }
-      : { store, ok: false, error: r.reason?.message || String(r.reason) };
+    if (r.status !== 'fulfilled') {
+      return { store, ok: false, error: r.reason?.message || String(r.reason) };
+    }
+    const failure = reportFailure(r.value);
+    return failure
+      ? { store, ok: false, result: r.value, error: failure }
+      : { store, ok: true, result: r.value };
   });
   return {
     startedAt,
@@ -48,6 +73,32 @@ export async function runFanOut(registry, dispatchStore) {
     failed: perStore.filter((s) => !s.ok).length,
     stores: perStore,
   };
+}
+
+// The 06:00 pipeline's lanes (2026-12-16). With all 19 stores at once, the
+// burst of offer writes overloaded D1 about 8 s in on 4 of the 9 mornings from
+// 2026-12-02 to 12-16 (D1 analytics: writes stop dead at 06:01:08-09). Every
+// big D4D store then lost its collection-job and audit writes and was never
+// collected that day, while the run still reported success. The same children
+// run one at a time without a fault, and good mornings peaked near 1,900
+// writes/s; 4 lanes keep the burst to about a fifth.
+export const PIPELINE_FANOUT_LANES = 4;
+
+// Why a dispatched store failed, read from the report it returned: null when
+// it did not. Understands both a whole /ingest report and the `totals` object
+// the dispatcher returns by default.
+export function reportFailure(value) {
+  if (!value || typeof value !== 'object') return null;
+  const totals = value.totals || value;
+  const failed = Number(totals.failed || 0) + Number(value.offers?.totals?.failed || 0);
+  if (!(failed > 0)) return null;
+  const errors = [
+    ...(value.targets || []).flatMap((t) => t.errors || []),
+    ...(value.offers?.targets || []).flatMap((t) => t.errors || []),
+  ];
+  return String(
+    errors.find(Boolean) || value.resumable?.error || `ingest reported ${failed} failed target(s)`,
+  );
 }
 
 // A manual store run is a synchronous operator contract: when it returns, each

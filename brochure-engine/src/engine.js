@@ -391,7 +391,9 @@ async function ingestD4dResumable(ctx, provider, region, mode) {
   } catch (error) {
     await ctx.collectionStore
       ?.markPending(provider.id, region, { error: error.message })
-      .catch(() => {});
+      .catch((err) => {
+        console.error('brochure-engine collection job write failed', provider.id, error.message, '|', err?.message || String(err));
+      });
     return {
       startedAt,
       finishedAt: new Date().toISOString(),
@@ -2085,7 +2087,9 @@ export async function handleRequest(request, ctx) {
               : null),
           detail: navigation ? { navigation } : null,
         })
-        .catch(() => {});
+        .catch((err) => {
+          console.error('brochure-engine ingest audit write failed', store || 'all', errors[0] || '', '|', err?.message || String(err));
+        });
     }
     return json(report);
   }
