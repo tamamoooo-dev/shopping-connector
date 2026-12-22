@@ -174,12 +174,13 @@ function json(body, status = 200, extra = {}) {
   });
 }
 
-// The edge-cached /browse summary, and how a write that reshapes it (offers
-// ingest, backfill, a re-filing) makes the next read build a new one.
+// The edge-cached Browse documents (the /browse summary and every list), and
+// how a write that reshapes them (offers ingest, backfill, a re-filing) makes
+// the next read build new ones.
 //
-// The summary is cached under a key WE build: the summary's shape and the
-// data GENERATION, a stamp kept in the object store that every such write
-// replaces. A new generation is a new key, so the next /browse in ANY
+// A document is cached under a key WE build: its own parameters, its shape,
+// the day and the data GENERATION, a stamp kept in the object store that every
+// such write replaces. A new generation is a new key, so the next read in ANY
 // Cloudflare location misses and rebuilds; the old entry ages out.
 //
 // What this replaces (found 2026-11-15): the write paths deleted the cache
@@ -187,7 +188,7 @@ function json(body, status = 200, extra = {}) {
 // entry was stored under that full URL -- a different key, so nothing was
 // ever cleared. A Cache API delete also reaches only the location it runs
 // in, and a cron-run ingest does not run where the owner's phone reads.
-const BROWSE_SUMMARY_SHAPE = '2'; // bump when the summary document changes shape
+const BROWSE_SHAPE = '3'; // bump when a Browse document changes shape
 const BROWSE_GENERATION_KEY = 'cache/browse-generation.txt';
 
 async function browseGeneration(ctx) {
@@ -199,7 +200,33 @@ async function browseGeneration(ctx) {
   }
 }
 
-// Best-effort: a failed stamp leaves the summary to age out within the hour,
+// One Browse document: this location's copy, or a new one from make(). When the
+// database refuses (it is busiest while flyers come in), the last one made here
+// answers instead of an error, for the browser to ask again soon.
+async function browseDoc(ctx, url, params, maxAge, make) {
+  const cache = globalThis.caches ? globalThis.caches.default : null;
+  const address = (extra) => `${url.origin}${url.pathname}?${new URLSearchParams({ ...params, shape: BROWSE_SHAPE, ...extra })}`;
+  const key = address({ day: todayISO(), gen: await browseGeneration(ctx) });
+  const hit = cache && await cache.match(key);
+  if (hit) return hit;
+  let doc;
+  try {
+    doc = await make();
+  } catch (err) {
+    const last = cache && await cache.match(address({ last: 1 }));
+    if (!last) throw err;
+    const older = new Response(last.body, last);
+    older.headers.set('Cache-Control', 'public, max-age=30');
+    return older;
+  }
+  if (doc.error) return json(doc, 400);
+  doc.note = OFFERS_NOTE;
+  const lasting = (seconds) => json(doc, 200, { 'Cache-Control': `public, max-age=${maxAge}, s-maxage=${seconds}` });
+  if (cache) await Promise.all([cache.put(key, lasting(3600)), cache.put(address({ last: 1 }), lasting(86400))]);
+  return lasting(3600);
+}
+
+// Best-effort: a failed stamp leaves the documents to age out within the hour,
 // which is what happened on every write before this existed.
 export async function markBrowseChanged(ctx) {
   try {
@@ -1076,48 +1103,26 @@ export async function handleRequest(request, ctx) {
   // Read-only views over the offers/price-history substrate, speaking ONLY
   // canonical taxonomy ids (browse/taxonomy.js). /browse is the market floor
   // (departments + rails, one payload); /browse/offers the universal listing.
-  // The summary is edge-cached for an hour under shape + data generation (see
-  // markBrowseChanged): the request's own query string is not part of the key,
-  // so the app's `?v=` cannot hide an entry from the writes that replace it.
-  // The browser keeps its copy 2 minutes (max-age), the edge an hour
-  // (s-maxage): a browser holding the summary for an hour would undo the
-  // generation for the one person who uses it.
+  // Both are edge-cached for an hour (browseDoc): the request's own query string
+  // is not the key, so the app's `?v=` cannot hide an entry from the writes that
+  // replace it. The browser keeps the summary 2 minutes (max-age) and a list 10:
+  // a browser holding one for an hour would undo the generation for the one
+  // person who uses it.
   if (path === '/browse' && request.method === 'GET') {
     if (!ctx.browseStore) return json({ error: 'Browse unavailable.' }, 503);
-    const cache = globalThis.caches ? globalThis.caches.default : null;
-    const cacheKey = `${url.origin}/browse?shape=${BROWSE_SUMMARY_SHAPE}&gen=${encodeURIComponent(await browseGeneration(ctx))}`;
-    if (cache) {
-      const hit = await cache.match(cacheKey);
-      if (hit) return hit;
-    }
-    const doc = await getBrowseSummaryDoc(ctx, todayISO());
-    doc.note = OFFERS_NOTE;
-    const resp = json(doc, 200, { 'Cache-Control': 'public, max-age=120, s-maxage=3600' });
-    if (cache) await cache.put(cacheKey, resp.clone());
-    return resp;
+    return browseDoc(ctx, url, {}, 120, () => getBrowseSummaryDoc(ctx, todayISO()));
   }
 
   if (path === '/browse/offers' && request.method === 'GET') {
     if (!ctx.browseStore) return json({ error: 'Browse unavailable.' }, 503);
     const store = (url.searchParams.get('store') || '').trim();
     if (store && !ctx.registry[store]) return json({ error: `Unknown store '${store}'.` }, 404);
-    const doc = await getBrowseOffersDoc(
-      ctx,
-      {
-        dept: (url.searchParams.get('dept') || '').trim() || null,
-        aisle: (url.searchParams.get('aisle') || '').trim() || null,
-        rail: (url.searchParams.get('rail') || '').trim() || null,
-        brand: (url.searchParams.get('brand') || '').trim() || null,
-        store: store || null,
-        sort: (url.searchParams.get('sort') || '').trim() || undefined,
-        limit: url.searchParams.get('limit'),
-        offset: url.searchParams.get('offset'),
-      },
-      todayISO(),
-    );
-    if (doc.error) return json(doc, 400);
-    doc.note = OFFERS_NOTE;
-    return json(doc, 200, { 'Cache-Control': 'public, max-age=600' });
+    const params = {};
+    for (const name of ['dept', 'aisle', 'rail', 'brand', 'store', 'sort', 'limit', 'offset']) {
+      const value = (url.searchParams.get(name) || '').trim();
+      if (value) params[name] = value;
+    }
+    return browseDoc(ctx, url, params, 600, () => getBrowseOffersDoc(ctx, params, todayISO()));
   }
 
   // Structured flyer offers — the price-comparison substrate (§8). Current by
