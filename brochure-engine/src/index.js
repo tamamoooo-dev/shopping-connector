@@ -15,7 +15,7 @@ import { marketDate } from './marketDate.js';
 // Storage lives behind narrow interfaces (§5), so which object backend is bound
 // is invisible to everything above it.
 
-import { handleRequest } from './engine.js';
+import { handleRequest, markBrowseChanged } from './engine.js';
 import { enqueueBackground, consumeBackground } from './backgroundContinuation.js';
 import { handleOps } from './ops/console.js';
 import { CRONS, CRON_TRIGGERS } from './crons.js';
@@ -75,6 +75,7 @@ import { runMaintenance } from './registry/lifecycle.js';
 import { createPipeline } from './pipeline.js';
 import { isTapboxRecheckTick, runTapboxRecheck } from './tapboxRecheck.js';
 import { isStaleRecheckTick, runStaleRecheck } from './staleRecheck.js';
+import { isBrandLinkTick, runBrandLinks } from './brandLinks.js';
 import { createServiceBindingSearchClient } from './searchClient.js';
 import { createD4dOffersSource } from './offers/d4dOffers.js';
 import { isD1RetentionTick, pruneStoredBytes } from './retention.js';
@@ -725,6 +726,17 @@ const worker = {
             .catch((err) => {
               console.error('brochure-engine stale-store check unavailable', err?.message || String(err));
             }),
+        );
+      }
+      // Hourly brand link (brandLinks.js, 2026-12-25): current offers whose
+      // brand was misspelt, or unknown when they were read, join its page.
+      if (isBrandLinkTick(event.scheduledTime || Date.now())) {
+        ctx.waitUntil(
+          runBrandLinks(buildContext(env), { markChanged: markBrowseChanged }).then((report) => {
+            console.log('brochure-engine brand links', JSON.stringify({
+              unknown: report.unknown, linked: report.linked, error: report.error,
+            }));
+          }),
         );
       }
       return;

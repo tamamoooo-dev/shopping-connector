@@ -32,6 +32,7 @@ export const CRONS = {
   minimarts: CRON_TRIGGERS.brochureResume, // Mini marts: due shops + queued snaps
   tapboxRecheck: '16 * * * *', // hourly: untapped D4D flyers re-collected once D4D tags them (tapboxRecheck.js)
   staleRecheck: '46 */2 * * WED', // Wednesdays every 2 h (UTC): STALE stores ingested again (staleRecheck.js)
+  brandLinks: '36 * * * *', // hourly: offers with a misspelt or newly listed brand linked to it (brandLinks.js)
   retention: '0 3 * * *', // daily storage retention (retention.js isD1RetentionTick)
   digest: '0 5 * * *', // daily health digest (ops/digest.js DIGEST_HOUR_UTC)
   backup: '0 2 * * SUN', // weekly D1 export to R2 (backup.js isBackupStartTick)

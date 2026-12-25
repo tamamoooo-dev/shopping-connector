@@ -44,7 +44,7 @@ for (const entry of englishAliases) {
 // A store's own label printed first on its own flyer: TM on a Tamimi offer is
 // Tamimi Markets even when the Arabic reading is missing.
 const STORE_LABELS = { tamimi: ['archive-tamimimarkets'], lulu: ['archive-lulu'], farm: ['archive-farm'] };
-function arabicSpellsBrand(nameAr, brandId) {
+export function arabicSpellsBrand(nameAr, brandId) {
   const text=` ${normalizeText(nameAr)} `;
   if ((arabicAliasesByBrand.get(brandId) || []).some(a => normalizeText(a) && text.includes(` ${normalizeText(a)} `))) return true;
   const variants=new Set(READING_BRAND_VARIANTS[brandId] || []), words=text.trim().split(' ');

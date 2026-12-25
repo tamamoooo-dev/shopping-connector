@@ -80,8 +80,18 @@ export function createD1BrowseStore(db, { builtArabicNamesEnabled = false } = {}
     AND ${savedAisle} IN (${AISLES.filter(a=>a.id!=='other').map(a=>"'"+a.id+"'").join(',')}))`;
   const sourceSql=`(CASE WHEN ${classified} THEN 'knowledge' ELSE o.source END)`;
   const categorySql=`(CASE WHEN ${classified} THEN ${savedAisle} ELSE o.category END)`;
-  const canonicalBrandSql=`(CASE WHEN ${SERVABLE_SQL} AND json_valid(e.extraction_json) AND ${titleVersion}='dictionary-title-v1'
+  const titled=`${SERVABLE_SQL} AND json_valid(e.extraction_json) AND ${titleVersion}='dictionary-title-v1'`;
+  // The ONE brand a card shows: none on a tile that shows several.
+  const canonicalBrandSql=`(CASE WHEN ${titled}
     THEN json_extract(e.extraction_json, '$._arabic_builder.product_title.brand.id') ELSE o.brand_slug END)`;
+  // EVERY brand an offer is sold under, as the title's own list [{"id":...}].
+  // "Mars / Snickers minis" belongs on both pages; filed by the one brand it
+  // was on neither (2026-12-25: Twix showed 1 offer and hid 15, Snickers 6 and
+  // 22). Brand counts, families and listings all read this list.
+  const brandsSql=`(CASE WHEN ${titled}
+    THEN json_extract(e.extraction_json, '$._arabic_builder.product_title.brands')
+    ELSE json_array(json_object('id', o.brand_slug)) END)`;
+  const soldUnderSql=`instr(${brandsSql}, '"id":"' || ? || '"') > 0`;
 
   const cardColumns = `
     o.id, o.store, o.region, o.source, o.offer_id, o.flyer_ref, o.page_ref,
@@ -160,12 +170,13 @@ export function createD1BrowseStore(db, { builtArabicNamesEnabled = false } = {}
     async brandCounts(currentOn) {
       const { results } = await db
         .prepare(
-          `SELECT ${canonicalBrandSql} AS brand_slug, COUNT(DISTINCT ${dealKeySql}) AS n,
+          `SELECT json_extract(b.value, '$.id') AS brand_slug, COUNT(DISTINCT ${dealKeySql}) AS n,
                   COUNT(DISTINCT o.store) AS stores
              FROM offers o ${ENRICH_JOIN}
-            WHERE o.valid_to >= ? AND ${canonicalBrandSql} IS NOT NULL
+             JOIN json_each(${brandsSql}) b
+            WHERE o.valid_to >= ? AND json_extract(b.value, '$.id') IS NOT NULL
               AND o.brochure_id IS NOT NULL AND o.page_index IS NOT NULL
-            GROUP BY ${canonicalBrandSql} ORDER BY n DESC`,
+            GROUP BY 1 ORDER BY n DESC`,
         )
         .bind(currentOn)
         .all();
@@ -186,7 +197,7 @@ export function createD1BrowseStore(db, { builtArabicNamesEnabled = false } = {}
                       ORDER BY o.valid_to DESC, o.id ASC
                     ) AS deal_rank
                FROM offers o ${ENRICH_JOIN}
-              WHERE o.valid_to >= ? AND ${canonicalBrandSql} = ?
+              WHERE o.valid_to >= ? AND ${soldUnderSql}
                 AND o.brochure_id IS NOT NULL AND o.page_index IS NOT NULL
            )
            SELECT source, category, frozen_marked, COUNT(*) AS n
@@ -250,7 +261,7 @@ export function createD1BrowseStore(db, { builtArabicNamesEnabled = false } = {}
         binds.push(store);
       }
       if (brand) {
-        where.push(`${canonicalBrandSql} = ?`);
+        where.push(soldUnderSql);
         binds.push(brand);
       }
       if (hasDrop) where.push('o.old_price IS NOT NULL AND o.old_price > o.price');

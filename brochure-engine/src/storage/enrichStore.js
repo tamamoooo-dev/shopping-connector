@@ -543,6 +543,49 @@ export function createD1EnrichStore(db) {
       return { updated: rows.length };
     },
 
+    // Current offers whose saved title names exactly ONE brand, and one the
+    // lexicon did not know: the rows brandLinks.js looks at again. Read-only.
+    async listUnknownBrands({ currentOn } = {}) {
+      const title = "'$._arabic_builder.product_title";
+      const { results } = await db
+        .prepare(
+          `SELECT e.id, e.name_ar, o.brand_slug,
+                  json_extract(e.extraction_json, ${title}.brand.en') AS read_brand
+             FROM offers o JOIN offer_enrichments e ON e.id = o.id
+            WHERE o.valid_to >= ? AND json_valid(e.extraction_json)
+              AND json_extract(e.extraction_json, ${title}.version') = 'dictionary-title-v1'
+              AND json_extract(e.extraction_json, ${title}.brand.id') IS NULL
+              AND json_array_length(e.extraction_json, ${title}.brands') = 1`,
+        )
+        .bind(currentOn)
+        .all();
+      return results || [];
+    },
+
+    // Replace the brand inside the stored product title. A row re-read since it
+    // was listed keeps its new brand: the typed brand must still be the same.
+    async applyBrands(rows) {
+      const title = "'$._arabic_builder.product_title";
+      for (let i = 0; i < (rows?.length || 0); i += 50) {
+        await db.batch(
+          rows.slice(i, i + 50).map(({ id, read, brand }) => {
+            const known = { id: brand.id, en: brand.display_en, ar: brand.display_ar };
+            return db
+              .prepare(
+                `UPDATE offer_enrichments
+                    SET extraction_json = json_set(extraction_json,
+                          ${title}.brand', json(?), ${title}.brands', json(?))
+                  WHERE id = ? AND json_valid(extraction_json)
+                    AND json_extract(extraction_json, ${title}.brand.id') IS NULL
+                    AND json_extract(extraction_json, ${title}.brand.en') = ?`,
+              )
+              .bind(JSON.stringify(known), JSON.stringify([known]), id, read);
+          }),
+        );
+      }
+      return { updated: rows?.length || 0 };
+    },
+
     // Explicit allowlist used only by staged historical re-enrichment. Unlike
     // listDebris it may return an already-enriched crop, but never widens past
     // the supplied IDs and never mutates Registry state itself.

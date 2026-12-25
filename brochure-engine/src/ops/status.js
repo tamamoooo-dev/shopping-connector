@@ -950,6 +950,7 @@ export const CRON_SOURCE = {
   minimarts: { action: 'cron:minimarts' },
   tapboxRecheck: { action: 'cron:tapboxRecheck' },
   staleRecheck: { action: 'cron:staleRecheck' },
+  brandLinks: { action: 'cron:brandLinks' },
   priceFallback: { action: 'price-fallback' },
   watches: { action: 'watch_runs', watchRounds: true },
 };

@@ -71,5 +71,19 @@ assert.equal(typed[0].brand_slug,canonicalBrand);
 const canonicalCounts=await store.brandCounts(CURRENT_ON);
 assert.equal(Number(canonicalCounts.find(r=>r.brand_slug===canonicalBrand)?.n),1);
 assert.equal((await store.list({brand:canonicalBrand,currentOn:CURRENT_ON,limit:20}))[0].id,'panda:central:d4d:classified');
+
+// A tile that shows several brands is listed, counted and filed under each.
+insertOffers(raw,[{id:'lulu:central:d4d:minis',name:'Mars / Snickers Minis',price:12.99,category:'chocolates-candies'}]);
+raw.exec("UPDATE offers SET brochure_id='fixture-brochure',page_index=0,brand_slug='archive-mars' WHERE id LIKE '%:minis'");
+insertEnrichment.run('lulu:central:d4d:minis','Mars / Snickers Minis',null,'Mars',1,'2026-07-20',JSON.stringify({_arabic_builder:
+ productKnowledge({productName:'Mars / Snickers Minis',arabicName:null,brand:'Mars',size:'180g'},{}).arabicBuilder}));
+const brandN=async slug=>Number((await store.brandCounts(CURRENT_ON)).find(r=>r.brand_slug===slug)?.n||0);
+for(const [slug,n] of [['snickers',3],['archive-mars',1]]){
+ const cards=await store.list({brand:slug,currentOn:CURRENT_ON,limit:20});
+ assert.equal(cards.length,n,slug+' page');
+ assert.equal(await brandN(slug),n,slug+' count');
+ assert.equal((await store.brandFacets(slug,CURRENT_ON)).reduce((sum,r)=>sum+Number(r.n),0),n,slug+' families');
+}
+assert.equal((await store.list({brand:'mars',currentOn:CURRENT_ON,limit:20})).length,0,'a brand id is matched whole');
 close();
-console.log('browseStore brand dedupe: 3 assertions passed');
+console.log('browseStore brands: all passed');
