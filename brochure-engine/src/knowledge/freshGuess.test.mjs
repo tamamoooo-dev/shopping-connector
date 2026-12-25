@@ -44,7 +44,8 @@ check({ name: 'Jif Ultra Degreaser Lemon 470ML', nameAr: 'جيف مزيل الد
 check({ name: 'Tanmiah Breded Chicken Fillet Original 600G', nameAr: 'دجاج فيليه سادة', brand: 'Tanmiah' }, 'frozen-poultry', 'breaded, misspelt');
 // Branded meat that IS the meat: a butcher's cut, or nothing but brand and meat.
 check({ name: 'Al Abeer Pakistan Beef Bone-in 900g', nameAr: 'لحم بقري باكستاني بالعظم', brand: 'Al Abeer' }, 'meat', 'a cut');
-check({ name: 'URUSSA CHICKEN', nameAr: 'دجاج أوروسا', brand: 'URUSSA' }, 'chicken-poultry', 'brand and meat only');
+check({ name: 'AL ASALAH CHICKEN', nameAr: 'دجاج الأصالة', brand: 'Al Asalah' }, 'chicken-poultry', 'brand and meat only');
+check({ name: 'URUSSA CHICKEN', nameAr: 'دجاج أوروسا', brand: 'URUSSA' }, 'frozen-poultry', 'a Brazilian house: its chicken is sold frozen');
 check({ name: 'MORNING DELIGHT SMOKED BEEF BREAKFAST SLICES, 340 GRAMS', nameAr: 'لحم بقري مدخن شرائح', brand: 'Morning Delight' }, 'deli', 'smoked');
 check({ name: 'Bess Mix Chicken In Gravy', nameAr: 'دجاج بالمرق بيس ميكس', brand: 'Bess Mix' }, 'review', 'still refused');
 
@@ -61,7 +62,8 @@ check({ name: 'Biorepair Kids Strawberry', nameAr: 'فراولة', brand: 'Biore
 check({ name: 'tic tac STRAWBERRY MIX', nameAr: 'فراولة', brand: 'tic tac' }, 'review', 'a sweet');
 check({ name: 'Jif Ultra Degreaser Lemon 470ML', nameAr: 'ليمون جيف', brand: 'Jif' }, 'cleaning', 'a cleaner');
 check({ name: 'PROTEIN FLATBREADS GARLIC & PARSELEY', nameAr: 'ثوم بروتين', brand: 'Befit' }, 'review', 'a brand read apart from the name still counts');
-check({ name: 'HERFY Chicken Rings', nameAr: 'دجاج هرفي', brand: 'Herfy' }, 'review', 'chicken is the flavour of a made product');
+check({ name: 'CRISPO Chicken Rings', nameAr: 'دجاج كرسبو', brand: 'Crispo' }, 'review', 'chicken is the flavour of a made product');
+check({ name: 'HERFY Chicken Rings', nameAr: 'دجاج هرفي', brand: 'Herfy' }, 'frozen-poultry', "Herfy's chicken is sold frozen");
 // An Arabic-only reading gets the same answer as the English one.
 check({ nameAr: 'فراولة', brand: 'Biorepair Kids', name: 'Biorepair Kids' }, 'review', 'Arabic word, same rule');
 

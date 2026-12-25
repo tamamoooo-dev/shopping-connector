@@ -213,7 +213,12 @@ export const PROCESSED_MARK_TERMS = [
 // kilo). It does NOT override a literal مجمد/frozen mark.
 export const FRESH_GUARD_TERMS = ['طازج', 'بوتشر', 'butcher'];
 
+// Thawed goods lie on the fresh counter, whatever the Arabic beside them says:
+// "Defrosted Beef Kidney" was read "كلى البقر المجمد" (Al Wafa, 2026-07-14).
+export const THAWED_TERMS = ['defrost', 'thaw', 'previously frozen', 'غير مجمد', 'مفكوك', 'مذاب', 'مذوب'];
+
 const toRe = (terms) => new RegExp(terms.join('|'), 'i'); // terms are plain words, no escaping needed
+export const SAYS_THAWED = toRe(THAWED_TERMS);
 const FROZEN_RE = toRe(FROZEN_MARK_TERMS);
 const PROCESSED_RE = toRe(PROCESSED_MARK_TERMS);
 const GUARD_RE = toRe(FRESH_GUARD_TERMS);

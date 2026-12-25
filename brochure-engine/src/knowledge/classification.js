@@ -1,4 +1,5 @@
-import { canonicalAisle, refineAisle, FRESH_GUARD_TERMS } from '../browse/mapping.js';
+import { canonicalAisle, FRESH_GUARD_TERMS } from '../browse/mapping.js';
+import { freshOrFrozen } from '../browse/freshOrFrozen.js';
 import { AISLE_BY_ID, DEPARTMENT_BY_ID, OTHER_AISLE } from '../browse/taxonomy.js';
 import { SHOPPING_CATEGORIES, normalizeShoppingText, resolveCategory, isFlavorCategory } from '../lexicon/shopping.js';
 import { resolveBrand } from '../lexicon/brands.js';
@@ -66,8 +67,8 @@ function titleCategory(name){
 //      food, Indomie is noodles): the brand names the product;
 //   3. a flavour-capable word (a fruit, a vegetable, chicken, beef) beside a
 //      brand: the word is the flavour. Kept when the brand's consensus is
-//      fresh (Tanmiah), when the name carries a frozen mark (the frozen
-//      refinement places it), or when a meat name says it is fresh, names
+//      fresh (Tanmiah), when the product is a frozen one (freshOrFrozen
+//      places it), or when a meat name says it is fresh, names
 //      a butcher's cut, or is nothing but the brand and the meat. Smoked
 //      meat goes to the deli.
 const deptOf=aisle=>AISLE_BY_ID.get(aisle)?.dept||null;
@@ -85,7 +86,7 @@ const isBareMeatName=(name,brand)=>{
   const rest=classificationKey(name).split(' ').filter(w=>w&&!brandWords.has(w)&&!/^\d/.test(w));
   return rest.length>0&&rest.every(w=>MEAT_WORDS.has(w));
 };
-function freshGuessChallenge({name,nameAr,brand,data}){
+function freshGuessChallenge({name,nameAr,brand,seen,data}){
   const brandKey=classificationKey(brand),resolved=brandKey?resolveBrand(brand):null;
   const consensus=resolved?.brand_id?data.brands?.[resolved.brand_id]:null;
   // A brand counts when the lexicon knows it, or when it stands beside a name
@@ -101,7 +102,7 @@ function freshGuessChallenge({name,nameAr,brand,data}){
     if(consensus&&AISLE_BY_ID.has(consensus.aisle)&&!isFreshAisle(consensus.aisle))
       return {aisle:consensus.aisle,method:'brand_archive_consensus',evidence:consensus.evidence};
     if(!hasBrand||consensus||!isFlavorCategory(category))return null;
-    if(refineAisle(category.aisle,{name,name_ar:nameAr})!==category.aisle)return null;
+    if(freshOrFrozen(category.aisle,seen).why)return null;
     if(FRESH_MEAT_AISLES.has(category.aisle)){
       if(SAYS_FRESH.test(text))return null;
       if(DELI_FORM.test(text))return category.aisle==='deli'?null:{aisle:'deli',method:'explicit_category_terms',evidence:null};
@@ -111,6 +112,28 @@ function freshGuessChallenge({name,nameAr,brand,data}){
   };
 }
 
+// Never frozen goods, whatever department the store filed them under: Hyper
+// Panda lists every tortilla wrap (Yaumi, Lusine, Switz) as "other frozen food",
+// 244 times since July and none of them frozen; Danube its beef jerky as frozen meat.
+const NEVER_FROZEN=[['bread',/\btortillas?\b(?!.*\bchips?\b)/i],['chips-snacks',/\bjerky\b/i]];
+
+// With no store category a product goes where the words of its name put it, and
+// one word can hide what it is: "Kiri Cheese Samosas" are no cheese, "Onion
+// Rings" no onions, a "Mixed Vegetable Tray" no kitchenware. These phrases are
+// read before the words. Where a store did file them (since July), it was the
+// same aisle: samosas 116 times of 117, spring rolls 184 of 185, mozzarella
+// sticks 62 of 62, parathas 349 of 350 once the hot "paratha + curry" is out.
+const NAMED_OUTRIGHT=[
+  ['frozen-food',new RegExp(['\\bmozz?arella (?:cheese )?sticks?\\b','\\bchill?[iy] cheese bites\\b','\\b(?:battered|breaded) onion rings\\b',
+    '\\bsamosas?\\b(?! strainer)','\\bspring rolls?\\b(?!.*\\bjam\\b)','\\bmini pizzas?\\b(?! snack)','\\bfrozen (?:ready )?meals?\\b',
+    '^(?!.*(?:\\+|\\bcombo\\b|chicken|liver|beef|mutton|curry)).*\\bparathas?\\b'].join('|'),'i')],
+  ['frozen-fruits-veg',/\bfrozen (?:sweet ?corn|vegetables|spinach|berries|fruits)\b/i],
+  ['vegetables',/\b(?:mixed vegetables?|chill?i) tray\b/i],
+];
+
+// `input`: the names, brand and retailer category, and — when the caller has
+// them — what else is known about the tile (browse/freshOrFrozen.js): brands,
+// attributes, size, searchText.
 export function classifyArchivedProduct(input={},data={names:ARCHIVE_CLASSIFICATIONS,brands:ARCHIVE_BRAND_AISLES}) {
   const imageReview=IMAGE_CLASSIFICATION_REVIEWS[input.id];
   if(imageReview?.status==='non_product')return {version:CLASSIFICATION_VERSION,aisle:'non-product',department:'review-required',
@@ -118,6 +141,8 @@ export function classifyArchivedProduct(input={},data={names:ARCHIVE_CLASSIFICAT
     evidence:{image:imageReview.image,reason:imageReview.reason},labelAr:'صورة لا تحتوي منتجًا',departmentAr:'مراجعة المصدر'};
   const name=input.nameEn ?? input.name ?? '',nameAr=input.nameAr ?? input.name_ar ?? '';
   const source=input.source||'d4d',provider=input.retailer_category ?? input.category;
+  const seen={name,nameAr,brand:input.brand,brands:input.brands,attributes:input.attributes,size:input.size,
+    searchText:input.searchText,category:provider};
   const mapped=canonicalAisle(source,provider);
   const lexical=resolveCategory(name || String(nameAr).replace(/[\u0600-\u06ff]+/gu,' ')),arabic=(!lexical||lexical.aisle===OTHER_AISLE)?arabicCategory(nameAr,input.brand):null;
   const broad=mapped===OTHER_AISLE?broadCategory(name,nameAr):null;
@@ -131,7 +156,7 @@ export function classifyArchivedProduct(input={},data={names:ARCHIVE_CLASSIFICAT
     const valid=c=>(c?.aisle&&c.aisle!==OTHER_AISLE&&AISLE_BY_ID.has(c.aisle)?c:null);
     // One challenge per product: once a fresh guess loses, no later name-word
     // step may put the product back in Fresh.
-    const challenge=freshGuessChallenge({name,nameAr,brand:input.brand,data});
+    const challenge=freshGuessChallenge({name,nameAr,brand:input.brand,seen,data});
     let lost=null;
     const stands=c=>{
       if(!isFreshAisle(c.aisle))return true;
@@ -139,7 +164,9 @@ export function classifyArchivedProduct(input={},data={names:ARCHIVE_CLASSIFICAT
       return !lost;
     };
     const english=valid(lexical);
+    const named=NAMED_OUTRIGHT.find(([,phrase])=>phrase.test(name));
     if(exact){aisle=exact.aisle;method='archive_consensus';evidence=exact.evidence;}
+    else if(named){aisle=named[0];method='explicit_category_terms';}
     else if(english&&stands(english)){aisle=english.aisle;method='english_dictionary';}
     else {
       // With an English guess the Arabic and title readings were never made
@@ -168,7 +195,13 @@ export function classifyArchivedProduct(input={},data={names:ARCHIVE_CLASSIFICAT
     }
     freshGuessLost=!!lost;
   }
-  aisle=refineAisle(aisle,{name,name_ar:nameAr});
+  // A person looked at the picture of a reviewed one: that answer stands.
+  const filed=method==='image_review'?{aisle,why:null}:freshOrFrozen(aisle,seen);
+  aisle=filed.aisle;
+  if(deptOf(aisle)==='frozen'){
+    const other=NEVER_FROZEN.find(([,phrase])=>phrase.test(name));
+    if(other){aisle=other[0];method='explicit_category_terms';}
+  }
   const place=AISLE_BY_ID.get(aisle);
   const pending=aisle===OTHER_AISLE;
   return {version:CLASSIFICATION_VERSION,aisle:pending?'review-required':aisle,
@@ -181,5 +214,7 @@ export function classifyArchivedProduct(input={},data={names:ARCHIVE_CLASSIFICAT
     departmentAr:pending?'مراجعة التصنيف':DEPARTMENT_BY_ID.get(place.dept)?.ar,
     // Present only when a fresh guess from a name word lost its challenge: it
     // says why a product with "strawberry" in its name is not under fruits.
-    ...(freshGuessLost?{challenge:'fresh_name_word'}:{})};
+    ...(freshGuessLost?{challenge:'fresh_name_word'}:{}),
+    // Present only when the product was moved between Fresh and Frozen: why.
+    ...(filed.why&&filed.aisle===aisle?{movedBecause:filed.why}:{})};
 }
