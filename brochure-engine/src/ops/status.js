@@ -951,6 +951,7 @@ export const CRON_SOURCE = {
   tapboxRecheck: { action: 'cron:tapboxRecheck' },
   staleRecheck: { action: 'cron:staleRecheck' },
   brandLinks: { action: 'cron:brandLinks' },
+  refile: { action: 'cron:refile' },
   priceFallback: { action: 'price-fallback' },
   watches: { action: 'watch_runs', watchRounds: true },
 };

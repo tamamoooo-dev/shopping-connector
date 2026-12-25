@@ -114,8 +114,8 @@ const OFFERS = [
   { id: 'marksave:central:d4d:2', name: 'Tefoner Meat Grinder', nameAr: 'مفرمة لحم', brand: 'Tefoner', savedAisle: 'meat' },
   // Saved under fruits by a name word and right: left alone.
   { id: 'almadina:central:d4d:3', name: 'LEMON/KG', nameAr: 'ليمون', brand: null, savedAisle: 'fruits' },
-  // Saved under deli though today's classifier would say something else for a
-  // reason that is NOT this rule: left alone (the route is not a full recompute).
+  // Saved under deli, which no rule says today: it goes where today's rules put
+  // it (since 2026-12-25; the hourly job is src/refile.js, refile.test.mjs).
   { id: 'aljazera:central:d4d:4', name: 'LEMON/KG', nameAr: 'ليمون', brand: null, savedAisle: 'deli' },
 ];
 insertOffers(raw, OFFERS.map((o) => ({ id: o.id, name: o.name, name_ar: o.nameAr, price: 9, category: null, ...live })));
@@ -160,10 +160,11 @@ assert.equal((await call('', 'wrong')).status, 403, 'the route needs the ingest 
 const dry = await (await call()).json();
 assert.match(dry.mode, /dry-run/);
 assert.equal(dry.scanned, 4);
-assert.deepEqual(dry.changes.map((c) => [c.id, c.from, c.to]), [
+assert.deepEqual(dry.changes.map((c) => [c.id, c.from, c.to]).sort(), [
+  ['aljazera:central:d4d:4', 'deli', 'fruits'],
   ['danube:central:d4d:1', 'fruits', 'review-required'],
   ['marksave:central:d4d:2', 'meat', 'appliances'],
-], 'the dry run lists exactly the rows the rule moves');
+], 'the dry run lists exactly the rows today\'s rules move');
 assert.equal(dry.written, 0);
 assert.equal(savedAisle('danube:central:d4d:1'), 'fruits', 'a dry run writes nothing');
 assert.equal(await gen(), null, 'a dry run does not mark Browse changed');
@@ -172,16 +173,16 @@ const fruitsBefore = await ctx.browseStore.list({ include: [{ source: 'knowledge
 assert.equal(fruitsBefore.length, 2, 'before: the toothpaste is listed under fruits beside the lemon');
 
 const applied = await (await call('?apply=1')).json();
-assert.equal(applied.written, 2);
+assert.equal(applied.written, 3);
 assert.equal(savedAisle('danube:central:d4d:1'), 'review');
 assert.equal(savedAisle('marksave:central:d4d:2'), 'appliances');
 assert.equal(savedAisle('almadina:central:d4d:3'), 'fruits', 'a right guess is left alone');
-assert.equal(savedAisle('aljazera:central:d4d:4'), 'deli', 'a difference that is not this rule is left alone');
+assert.equal(savedAisle('aljazera:central:d4d:4'), 'fruits', 'every saved filing is what the rules say today');
 assert.equal(JSON.stringify(untouched(OFFERS[0].id)), beforeRow, 'only the one saved field changed');
 assert.ok(await gen(), 'applying marks Browse changed');
 
 const fruitsAfter = await ctx.browseStore.list({ include: [{ source: 'knowledge', categories: ['fruits'] }], currentOn: TODAY });
-assert.deepEqual(fruitsAfter.map((r) => r.id), ['almadina:central:d4d:3'], 'after: fruits lists the lemon only');
+assert.deepEqual(fruitsAfter.map((r) => r.id).sort(), ['aljazera:central:d4d:4', 'almadina:central:d4d:3'], 'after: fruits lists the lemons only');
 const again = await (await call('?apply=1')).json();
 assert.equal(again.written, 0, 'a second run finds nothing left to move');
 assertions += 16;

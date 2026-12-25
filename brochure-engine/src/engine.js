@@ -61,7 +61,7 @@ import {
 } from './monitor.js';
 import { getHotspotsDoc, hotspotsMaxAge } from './hotspots.js';
 import { getBrowseSummaryDoc, getBrowseOffersDoc } from './browse/api.js';
-import { classifyArchivedProduct } from './knowledge/classification.js';
+import { runRefile } from './refile.js';
 import { detectBrand } from './browse/brands.js';
 import { watchesWithSearchIdentity } from './watchSearchIdentity.js';
 import { processWatchRuns } from './watchSchedule.js';
@@ -1337,59 +1337,26 @@ export async function handleRequest(request, ctx) {
     });
   }
 
-  // Re-file saved classifications that put a product in Fresh (or its frozen
-  // counterpart) on the strength of a word in its name, against the current
-  // rule (knowledge/classification.js freshGuessChallenge). A saved
-  // classification is written once, when the offer is read, so a better rule
-  // reaches the offers already on the page only through this.
+  // The hourly re-filing (refile.js) on demand: look before a rule goes out, or
+  // do not wait for the hour.
   //
-  // Narrow on purpose: it touches only current offers, only rows the challenge
-  // itself moves, and only the one saved field. Everything else a full
-  // recompute would change is left alone. No model is called.
-  //
-  //   (default)  write nothing; list every row that would move, from -> to
+  //   (default)  write nothing; list every current offer that would move, from -> to
   //   ?apply=1   write those rows, then mark Browse changed
   if (path === '/enrich/refile-fresh' && request.method === 'POST') {
     if (!ctx.ingestSecret || request.headers.get('X-Ingest-Secret') !== ctx.ingestSecret) {
       return json({ error: 'Forbidden' }, 403);
     }
-    if (!ctx.enrichStore?.listNameWordFresh) return json({ error: 'Re-filing unavailable.' }, 503);
+    if (!ctx.enrichStore?.listFiled) return json({ error: 'Re-filing unavailable.' }, 503);
     const apply = url.searchParams.get('apply') === '1';
-    const after = url.searchParams.get('after') || '';
-    const limit = Math.max(1, Math.min(Number(url.searchParams.get('limit')) || 500, 2000));
-    const rows = await ctx.enrichStore.listNameWordFresh({ currentOn: todayISO(), after, limit });
-    const changes = [];
-    for (const row of rows) {
-      let saved = null;
-      try { saved = JSON.parse(row.classification); } catch { /* an unreadable field is re-filed like any other */ }
-      const next = classifyArchivedProduct({
-        id: row.id, name: row.name, nameAr: row.name_ar, brand: row.brand, category: row.category, source: row.source,
-      });
-      // This rule's doing only: the guess lost now, it lost before (the row
-      // may come back out of review), or the name carries a frozen mark.
-      if (next.challenge !== 'fresh_name_word' && saved?.challenge !== 'fresh_name_word'
-        && next.department !== 'frozen') continue;
-      if (saved?.status === next.status && saved?.aisle === next.aisle) continue;
-      changes.push({
-        id: row.id, name: row.name, nameAr: row.name_ar, brand: row.brand,
-        from: saved?.aisle ?? null, to: next.aisle, by: next.source, classification: next,
-        // The whole field as it was, so a dry run's output is also the record
-        // needed to put a row back.
-        savedBefore: saved,
-      });
-    }
-    if (apply && changes.length) {
-      await ctx.enrichStore.applyClassifications(changes);
-      await markBrowseChanged(ctx);
-    }
+    const report = await runRefile(ctx, { apply, origin: 'pc', markChanged: markBrowseChanged });
     return json({
       mode: apply ? 'applied' : 'dry-run (nothing written)',
-      scanned: rows.length,
-      wouldMove: changes.length,
-      written: apply ? changes.length : 0,
-      nextAfter: rows.length === limit ? rows[rows.length - 1].id : null,
-      changes: changes.map(({ classification, ...shown }) => shown),
-    });
+      scanned: report.read,
+      wouldMove: report.moves.length,
+      written: apply ? report.moves.length : 0,
+      error: report.error,
+      changes: report.moves.map(({ classification, ...shown }) => shown),
+    }, report.error ? 500 : 200);
   }
 
   // Per-product tap targets for a held brochure's pages (see hotspots.js):

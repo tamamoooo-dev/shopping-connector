@@ -458,7 +458,7 @@ export function createD1EnrichStore(db) {
         .prepare(
           `SELECT e.id, e.name, e.name_ar, e.brand, e.size, e.confidence,
                   e.extraction_json, e.identity_candidate, e.mint_verdict,
-                  o.price, o.currency, o.category
+                  o.price, o.currency, o.category, o.search_text
              FROM offer_enrichments e
              LEFT JOIN offers o ON o.id = e.id
             WHERE e.id > ?
@@ -496,29 +496,22 @@ export function createD1EnrichStore(db) {
       return { updated: rows.length };
     },
 
-    // Current offers whose SAVED classification is a fresh or frozen aisle
-    // reached from a word in the name, with no retailer category behind it:
-    // the rows knowledge/classification.js freshGuessChallenge can re-file.
-    // Read-only. The classification is returned as its saved JSON text.
-    async listNameWordFresh({ currentOn, after = '', limit = 500 } = {}) {
-      const saved = "'$._arabic_builder.product_title.classification";
+    // One store category's current offers (null: those the store files nowhere),
+    // with the filing saved for each and all it is decided from. refile.js.
+    // Read-only; the JSON fields come as their stored text.
+    async listFiled({ category = null, currentOn } = {}) {
+      const title = "'$._arabic_builder.product_title";
       const { results } = await db
         .prepare(
-          `SELECT e.id, e.name, e.name_ar, e.brand, o.category, o.source,
-                  json_extract(e.extraction_json, ${saved}') AS classification
-             FROM offer_enrichments e
-             JOIN offers o ON o.id = e.id
-            WHERE o.valid_to >= ? AND e.id > ? AND json_valid(e.extraction_json)
-              AND ((json_extract(e.extraction_json, ${saved}.department') IN ('fresh','frozen')
-                    AND json_extract(e.extraction_json, ${saved}.source') IN
-                        ('english_dictionary','arabic_dictionary','product_title_dictionary',
-                         'explicit_category_terms','brand_archive_consensus'))
-                   -- or a row the rule already moved once (it may sit in review)
-                   OR json_extract(e.extraction_json, ${saved}.challenge') = 'fresh_name_word')
-            ORDER BY e.id ASC
-            LIMIT ?`,
+          `SELECT e.id, e.name, e.name_ar, e.brand, e.size, o.category, o.search_text,
+                  json_extract(e.extraction_json, '$.attributes') AS attributes,
+                  json_extract(e.extraction_json, ${title}.brands') AS brands,
+                  json_extract(e.extraction_json, ${title}.classification') AS classification
+             FROM offers o JOIN offer_enrichments e ON e.id = o.id
+            WHERE o.category IS ? AND o.valid_to >= ? AND json_valid(e.extraction_json)
+              AND json_extract(e.extraction_json, ${title}.version') = 'dictionary-title-v1'`,
         )
-        .bind(currentOn, String(after || ''), Math.max(1, Math.min(Number(limit) || 500, 2000)))
+        .bind(category, currentOn)
         .all();
       return results || [];
     },

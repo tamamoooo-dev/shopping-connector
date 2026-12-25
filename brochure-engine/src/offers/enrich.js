@@ -194,7 +194,7 @@ export function applyEnrichment(offer, row) {
     offer.name = enr.name;
     offer.nameAr = enr.name_ar;
     applyProductTitle(offer, row);
-    if (!offer.classification) offer.classification=classifyArchivedProduct({id:offer.id,name:offer.name,nameAr:offer.nameAr,brand:row?.e_brand,category:offer.category,source:offer.source});
+    if (!offer.classification) offer.classification=classifyArchivedProduct({id:offer.id,name:offer.name,nameAr:offer.nameAr,brand:row?.e_brand,attributes:row?.e_attributes,size:row?.e_size,searchText:row?.search_text,category:offer.category,source:offer.source});
     offer.enriched = true;
     offer.enrichmentModel = row?.e_model ?? null;
     // Preserve an existing brand. Otherwise expose only an exact, known
@@ -973,7 +973,11 @@ export function productKnowledge(extracted, observation, commerceContext = {}) {
   const title = dictionaryProductTitle({ nameEn: extracted.productName,
     nameAr: extracted.arabicName, brand: extracted.brand, size: extracted.size,
     store: commerceContext?.store || String(commerceContext?.id || '').split(':')[0] || null });
-  title.classification=classifyArchivedProduct({id:commerceContext?.id,name:extracted.productName,nameAr:extracted.arabicName,brand:extracted.brand,category:commerceContext?.category});
+  // Everything known about the tile, so fresh or frozen is decided from more
+  // than the name (browse/freshOrFrozen.js). refile.js asks the same again hourly.
+  title.classification=classifyArchivedProduct({id:commerceContext?.id,name:extracted.productName,nameAr:extracted.arabicName,brand:extracted.brand,
+    brands:title.brands.map(b=>b.id).filter(Boolean),attributes:observation?.attributes,size:extracted.size,
+    searchText:commerceContext?.search_text ?? commerceContext?.searchText,category:commerceContext?.category});
   knowledge.classification=title.classification;
   title.sizeReading=sizeReading;
   knowledge.sizeReading=sizeReading;

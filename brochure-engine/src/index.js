@@ -76,6 +76,7 @@ import { createPipeline } from './pipeline.js';
 import { isTapboxRecheckTick, runTapboxRecheck } from './tapboxRecheck.js';
 import { isStaleRecheckTick, runStaleRecheck } from './staleRecheck.js';
 import { isBrandLinkTick, runBrandLinks } from './brandLinks.js';
+import { isRefileTick, runRefile } from './refile.js';
 import { createServiceBindingSearchClient } from './searchClient.js';
 import { createD4dOffersSource } from './offers/d4dOffers.js';
 import { isD1RetentionTick, pruneStoredBytes } from './retention.js';
@@ -735,6 +736,17 @@ const worker = {
           runBrandLinks(buildContext(env), { markChanged: markBrowseChanged }).then((report) => {
             console.log('brochure-engine brand links', JSON.stringify({
               unknown: report.unknown, linked: report.linked, error: report.error,
+            }));
+          }),
+        );
+      }
+      // Hourly re-filing (refile.js, 2026-12-25): a better fresh/frozen rule
+      // reaches the offers already on the page, not only the next flyers.
+      if (isRefileTick(event.scheduledTime || Date.now())) {
+        ctx.waitUntil(
+          runRefile(buildContext(env), { markChanged: markBrowseChanged }).then((report) => {
+            console.log('brochure-engine re-filing', JSON.stringify({
+              read: report.read, moved: report.moves.length, error: report.error,
             }));
           }),
         );
