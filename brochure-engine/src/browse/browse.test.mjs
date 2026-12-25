@@ -253,6 +253,22 @@ test('single-price history is NOT lowest-ever (no signal in a flat line)', () =>
   assert.ok(!dealSignals(row, TODAY).lowestEver);
 });
 
+test('no lowest-ever over a history dearer than the regular price: another size under the same id', () => {
+  // Othaim's mozzarella 180 g: the 34.99 in its history was the kilo.
+  const row = {
+    ...base, price: 9.99, old_price: 12.99, weeks_seen: 6, first_seen: '2026-05-01',
+    min_price: 9.99, max_price: 34.99, points: 4,
+  };
+  const s = dealSignals(row, TODAY);
+  assert.ok(!s.lowestEver && !s.returnLow);
+  assert.equal(exceptionalDeal(row, TODAY), null);
+  // The label stays when the regular price moved a little, when the tile prints
+  // none, and on fruit, whose regular price moves with the season.
+  assert.ok(dealSignals({ ...row, max_price: 13.6 }, TODAY).lowestEver);
+  assert.ok(dealSignals({ ...row, old_price: null }, TODAY).lowestEver);
+  assert.ok(dealSignals({ ...row, max_price: 19, category: 'fresh-fruits' }, TODAY).lowestEver);
+});
+
 test('returnLow needs the price to have LEFT the low and come back (points ≥ 3)', () => {
   const back = { ...base, weeks_seen: 8, first_seen: '2026-04-01', min_price: 10, max_price: 13, points: 3 };
   const firstTime = { ...back, points: 2 };

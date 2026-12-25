@@ -1,4 +1,5 @@
 import { observedText } from '../observedText.js';
+import { isShopText, printedName, productWords } from './printedName.js';
 // offers/contract.js — the normalized Offer contract plus the PURE helpers that
 // turn a raw aggregator product record into an Offer (name derivation from the
 // flyer's OCR text, price sanity gates, search-text normalization).
@@ -86,13 +87,34 @@ export function deriveNames(description, storeWords = []) {
   }
   stopWords.add('hypermarket').add('supermarket').add('هايبرماركت').add('ماركت');
 
+  const lines = String(description || '').split('\n');
+  const read = (passOver) => namesOf(lines, stopWords, passOver);
+  const names = read(isShopText);
+  if (hasProductWord(names)) return names;
+  // Only the shop's words so far ("special promotion 250gr free", "gb ram"):
+  // pass over every line that has nothing else. A tile that says nothing more
+  // keeps the name it always had.
+  const others = read((line, name) => isShopText(line, name) || (name && !productWords(name).size));
+  return hasProductWord(others) ? others : read(() => false);
+}
+
+const hasProductWord = ({ name, nameAr }) => productWords(`${name || ''} ${nameAr || ''}`).size > 0;
+
+function namesOf(lines, stopWords, passOver) {
   const en = [];
   const ar = [];
-  const lines = String(description || '').split('\n');
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i].trim();
     if (!raw) continue;
     const phrase = cleanLine(raw, stopWords);
+    if (passOver(raw, phrase && title80(phrase))) {
+      // The shop's own text stands where the name should: only the name printed
+      // under the picture counts, if this line has one (offers/printedName.js).
+      const printed = printedName(raw);
+      if (printed.en) en.push({ phrase: printed.en, pos: i });
+      if (printed.ar) ar.push({ phrase: printed.ar, pos: i });
+      continue;
+    }
     if (!phrase) continue;
     // OCR lines interleave scripts; route by dominant script per line.
     const target = ARABIC_RE.test(phrase) ? ar : LATIN_RE.test(phrase) ? en : null;

@@ -35,6 +35,7 @@ import {
   sizeContradicts,
 } from './matching.js';
 import { queryTokens, offerRelevance, relevanceScore } from './offers/contract.js';
+import { productWords } from './offers/printedName.js';
 import { isoWeek } from './contract.js';
 
 // --- identity derivation ------------------------------------------------------
@@ -57,8 +58,10 @@ function fnv64(str) {
 export function deriveIdentity(offer) {
   const matchText = normalizeText(`${offer.name || ''} ${offer.nameAr || ''}`);
   const tokens = matchText ? matchText.split(' ').filter(Boolean) : [];
-  // A single-token name ("casc", "عرض") is not a trustworthy product identity.
-  if (new Set(tokens).size < 2) return null;
+  // A single-token name ("casc", "عرض") is not a trustworthy product identity,
+  // nor is one of only the shop's words ("assorted per kg", "dec 9th to 12th"):
+  // different products carry it.
+  if (new Set(tokens).size < 2 || !productWords(matchText).size) return null;
   const sz = parseSize(`${offer.name || ''} ${offer.nameAr || ''}`, '');
   const sized = sz && sz.unit && sz.total != null;
   const sizeKey = sized ? `${sz.unit}:${Math.round(sz.total)}:${sz.pack || 1}` : 'nosize';

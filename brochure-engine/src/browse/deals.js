@@ -11,14 +11,20 @@
 //
 // Input row = an offers row LEFT-JOINed with its price identity and history
 // aggregates (see storage/browseStore.js):
-//   { price, old_price, name, name_ar, valid_to,
+//   { price, old_price, name, name_ar, valid_to, category,
 //     weeks_seen, first_seen,            // price_identities (null: no history)
 //     min_price, max_price, points }     // price_history aggregates
 //
 // Signal design notes:
 //   • lowestEver — price ≤ the lowest EVER recorded, with ≥4 observed weeks of
 //     depth AND ≥2 recorded price events (a product only ever seen at one
-//     price is trivially "at its low" — that is no signal at all).
+//     price is trivially "at its low" — that is no signal at all). Never when
+//     the history was dearer than the shop's own regular price: an offer costs
+//     less than that, so the dear week was another product or pack size under
+//     the same id (mozzarella 180 g "lowest" at 9.99, regular 12.99, over the
+//     kilo's 34.99). Fruit and vegetables excepted: their regular price moves
+//     with the season. Measured 2026-12-26 on all 185 labels: 9 of the 12 above
+//     the limit were such mix-ups, 2 were fruit; the next history stood at 1.05.
 //   • returnLow — lowestEver with ≥3 price events: the price left its low and
 //     came back (points are recorded only on CHANGE, so 3 events = at least
 //     one pricier stretch in between).
@@ -35,6 +41,9 @@
 export const EXCEPTIONAL_MIN = 50;
 
 const WEEK_MS = 7 * 86400000;
+
+const ABOVE_REGULAR = 1.1; // a history this far over the regular price is not this product's
+const SEASONAL = new Set(['fresh-fruits', 'fresh-vegetables']);
 
 // "1+1" / "2 + 1" style offers, or an Arabic "free" (مجانا/مجاناً/مجانية).
 const MULTIBUY_RE = /(^|\s)\d\s*\+\s*\d(\s|$)|مجان(?:ا|اً|يه|ية)/;
@@ -58,7 +67,11 @@ export function dealSignals(row, today) {
   const points = Number(row.points) || 0;
   const minPrice = row.min_price != null ? Number(row.min_price) : null;
 
-  const lowestEver = minPrice != null && weeks >= 4 && points >= 2 && price <= minPrice;
+  const mixedHistory = hasDrop && Number(row.max_price) > oldPrice * ABOVE_REGULAR
+    && !SEASONAL.has(row.category);
+
+  const lowestEver = minPrice != null && weeks >= 4 && points >= 2 && price <= minPrice
+    && !mixedHistory;
   const returnLow = lowestEver && points >= 3;
 
   const age = row.first_seen ? weeksBetween(row.first_seen, today) : 0;
