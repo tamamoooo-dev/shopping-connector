@@ -45,6 +45,9 @@ const rows = [
   row('gone:central:2026-W51-9', 'gone-1', '9'), // a store no longer in the registry
 ].map((r) => ({ ...r, store: r.id.split(':')[0] }));
 const registry = { carrefour: {}, tamimi: {}, almadina: {}, lulu: {}, viva: {} };
+// The flyers above run until 2026-12-22: every run is told it is that week, or
+// the test (and with it every deploy) fails from the day they end.
+const now = Date.parse('2026-12-16T07:16:00Z');
 const snapshots = {
   'brochures/carrefour/central/2026-W51-817211/hotspots.json': { pages: [{ index: 0, spots: [{ offerId: '1' }] }] },
   'brochures/tamimi/central/2026-W51-816788/hotspots.json': { pages: [] },
@@ -80,7 +83,7 @@ const fetchImpl = async (url) => {
   const c = ctx();
   const dispatched = [];
   fetched.length = 0;
-  const report = await runTapboxRecheck(c, { registry, fetchImpl, dispatchStore: async (s) => dispatched.push(s), now: Date.parse('2026-12-16T07:16:00Z') });
+  const report = await runTapboxRecheck(c, { registry, fetchImpl, dispatchStore: async (s) => dispatched.push(s), now });
   assert.deepEqual(dispatched.sort(), ['almadina', 'carrefour'], 'D4D has tap boxes now: those stores are collected again');
   assert.equal(fetched.length, 3, 'one D4D page request per untapped flyer');
   assert.equal(report.flyers.find((f) => f.flyerRef === '816788').d4dTapboxes, 0, 'D4D has none yet: left for the next hour');
@@ -93,7 +96,7 @@ const fetchImpl = async (url) => {
   const c = ctx(['carrefour']);
   const dispatched = [];
   fetched.length = 0;
-  const report = await runTapboxRecheck(c, { registry, fetchImpl, dispatchStore: async (s) => dispatched.push(s) });
+  const report = await runTapboxRecheck(c, { registry, fetchImpl, dispatchStore: async (s) => dispatched.push(s), now });
   assert.deepEqual(dispatched, ['almadina'], 'a store already collecting is left to the */2 resume tick');
   assert.equal(report.flyers.find((f) => f.flyerRef === '817220').skipped, 'collecting');
   assert.equal(fetched.length, 2, 'and its flyer page is not asked for');
@@ -104,6 +107,7 @@ const fetchImpl = async (url) => {
     registry,
     fetchImpl: async (url) => (url.includes('817121') ? { ok: false, status: 503 } : fetchImpl(url)),
     dispatchStore: async (s) => { if (s === 'carrefour') throw new Error('ingest carrefour -> HTTP 500'); },
+    now,
   });
   assert.equal(report.failed, 1);
   assert.equal(c.audit[0].ok, false);
@@ -111,7 +115,7 @@ const fetchImpl = async (url) => {
 }
 {
   const c = ctx();
-  const report = await runTapboxRecheck(c, { registry, fetchImpl, dispatchStore: async () => {}, maxFlyers: 1 });
+  const report = await runTapboxRecheck(c, { registry, fetchImpl, dispatchStore: async () => {}, maxFlyers: 1, now });
   assert.equal(report.flyers.length, 1, 'at most maxFlyers D4D requests a tick');
 }
 console.log('tapboxRecheck.test: all passed');
