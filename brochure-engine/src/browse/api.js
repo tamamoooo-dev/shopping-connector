@@ -113,6 +113,22 @@ function dedupeRows(rows) {
   return [...seen.values()];
 }
 
+// --- fresh or frozen, at read time -------------------------------------------------
+// A saved classification (source `knowledge`, browseStore.js) was decided from
+// everything known about the offer (freshOrFrozen.js). It is final: cards, tile
+// counts and lists all take it as it is. Until 2026-12-25 the counts and lists
+// applied the name's frozen mark on top, which sends a butcher's burger back to
+// Frozen. The mark speaks only for an offer that is not read yet, when its
+// store's category is all there is.
+const SAVED = 'knowledge';
+const frozenCounterpart = (source, aisleId) => (source === SAVED ? undefined : FRESH_TO_FROZEN[aisleId]);
+
+// The aisle a counted group (source, category, frozen_marked) stands in.
+function aisleOfCount(row) {
+  const aisleId = canonicalAisle(row.source, row.category);
+  return (row.frozen_marked && frozenCounterpart(row.source, aisleId)) || aisleId;
+}
+
 // --- canonical filter -> store prefilter -----------------------------------------
 // Resolve dept/aisle params into the browse store's include/excludeMapped
 // shape. Returns null for "no category narrowing".
@@ -142,7 +158,7 @@ function categoryFilter({ dept, aisle }) {
   for (const [source, map] of Object.entries(PROVIDER_AISLES)) {
     const buckets = { plain: [], exclude: [], only: [] };
     for (const [cat, aisleId] of Object.entries(map)) {
-      const frozen = FRESH_TO_FROZEN[aisleId];
+      const frozen = frozenCounterpart(source, aisleId);
       if (wanted.has(aisleId)) {
         if (frozen && !wanted.has(frozen)) buckets.exclude.push(cat);
         else buckets.plain.push(cat);
@@ -191,8 +207,7 @@ export async function getBrowseSummaryDoc(ctx, today) {
   // rows in a fresh category count toward the frozen counterpart aisle.
   const byAisle = new Map();
   for (const c of counts) {
-    let aisle = canonicalAisle(c.source, c.category);
-    if (c.frozen_marked && FRESH_TO_FROZEN[aisle]) aisle = FRESH_TO_FROZEN[aisle];
+    const aisle = aisleOfCount(c);
     byAisle.set(aisle, (byAisle.get(aisle) || 0) + c.n);
   }
   const departments = DEPARTMENTS.map((dept) => {
@@ -264,8 +279,7 @@ export async function getBrowseOffersDoc(ctx, params, today) {
     const facetRows = await ctx.browseStore.brandFacets(brand, today);
     const byAisle = new Map();
     for (const f of facetRows) {
-      let aisleId = canonicalAisle(f.source, f.category);
-      if (f.frozen_marked && FRESH_TO_FROZEN[aisleId]) aisleId = FRESH_TO_FROZEN[aisleId];
+      const aisleId = aisleOfCount(f);
       byAisle.set(aisleId, (byAisle.get(aisleId) || 0) + f.n);
     }
     doc.families = [...byAisle]
