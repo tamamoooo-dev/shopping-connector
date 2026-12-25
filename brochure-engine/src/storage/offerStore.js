@@ -13,7 +13,7 @@
 // editions); "current" is derived from valid_to at read time, never stored.
 
 import { queryTokens } from '../offers/contract.js';
-import { expandToken } from '../matching.js';
+import { printedForms } from '../matching.js';
 import { CORROBORATION_FLOOR } from '../offers/enrich.js';
 import { ENRICH_JOIN, enrichRowCols, CANON_HAYSTACK_SQL } from './enrichStore.js';
 
@@ -158,7 +158,7 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
       const boundaryBinds = [];
       const groups = new Map();
       for (const tok of tokens) {
-        const variants = expandToken(tok);
+        const variants = printedForms(tok);
         const key = variants.join('\0');
         const group = groups.get(key);
         if (group) group.weight += 1;

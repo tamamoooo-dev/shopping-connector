@@ -54,7 +54,7 @@ export function canonicalToken(token) {
 
 export function canonicalMatchText(text) {
   let normalized = ` ${normalizeText(text)} `;
-  for (const group of SEARCH_WORDINGS) {
+  for (const group of [...SEARCH_WORDINGS, ...WHOLE_WORDS]) {
     for (const alias of [...group].sort((a, b) => b.length - a.length)) {
       normalized = normalized.split(` ${alias} `).join(` ${group[0]} `);
     }
@@ -89,18 +89,25 @@ export function queryTokens(q) {
 const HAZELNUT_SPREAD_WORDINGS = ['hazelnut spread', 'hazelnut cocoa spread', 'كريمه بندق', 'كريمه البندق', 'كريمه الشوكولاته بالبندق', 'كريم الشوكولاته بالبندق'];
 const SEARCH_WORDINGS = [
   HAZELNUT_SPREAD_WORDINGS,
-  ['cornflakes', 'corn flakes'], ['sunflower', 'sun flower'],
+  ['cornflakes', 'corn flakes', 'كورن فليكس', 'رقايق الذره', 'رقايق ذره'], ['sunflower', 'sun flower'],
   ['dishwashing', 'dish washing'], ['mouthwash', 'mouth wash'],
+  ['toothpaste', 'tooth paste'], ['softener', 'softner'],
+  ['icecream', 'ice cream', 'ايس كريم', 'ايسكريم'],
+  ['airfryer', 'air fryer', 'قلايه هواييه', 'مقلاه هواييه', 'اير فراير'],
+  ['chickpeas', 'chick peas'], // not a kind of peas
   ['almond', 'almonds'], ['diaper', 'diapers'],
   ['alsafi', 'al safi'],
-  ['hotdog', 'hot dog', 'هوت دوج', 'هوت دوغ'],
-  ['cereal', 'cereals', 'حبوب الافطار', 'حبوب افطار'],
+  ['hotdog', 'hot dog', 'هوت دوج', 'هوت دوغ', 'نقانق'],
+  ['cereal', 'cereals', 'حبوب الافطار', 'حبوب افطار', 'سيريال'],
   ['chestbag', 'chest bag', 'حقيبه صدر'],
   ['travelpack', 'travel pack', 'مجموعه سفر'],
   ['ويفر', 'وافر'], ['لواكر', 'لوكر'],
   // Baja: Noon writes باجا, Panda and the flyers باجة (owner, 2026-12-10).
   ['باجا', 'باجه'],
 ];
+// Read as the first word, and only when it stands alone: "طحين" is flour, but as a
+// synonym it would also find طحينة (tahini), which begins with it.
+const WHOLE_WORDS = [['دقيق', 'طحين']];
 const SYNONYMS = [
   ...SEARCH_WORDINGS,
   ['milk', 'حليب', 'لبن'],
@@ -108,7 +115,7 @@ const SYNONYMS = [
   ['chicken', 'دجاج', 'فراخ'],
   ['strips', 'strip', 'ستربس'],
   ['nuggets', 'nugget', 'ناجتس', 'ناجت', 'ناغتس'],
-  ['meat', 'لحم'],
+  ['meat', 'لحم', 'لحمه', 'لحوم'],
   ['powder', 'بودره', 'مسحوق'],
   ['grinder', 'مفرمه', 'مطحنه'],
   ['geepas', 'جيباس'],
@@ -162,8 +169,27 @@ const SYNONYMS = [
   ['tuna', 'تونه', 'تونا', 'تن'],
   ['shampoo', 'شامبو'],
   ['tissue', 'tissues', 'مناديل', 'محارم'],
-  ['chocolate', 'شوكولاته', 'شوكولا'],
-  ['diaper', 'diapers', 'حفاضات', 'حفايض'],
+  ['chocolate', 'شوكولاته', 'شوكولا', 'شوكلاته', 'شكولاته'],
+  ['diaper', 'diapers', 'حفاضات', 'حفايض', 'حفايظ', 'حفاظات'],
+  // What shoppers type beside the one word our dictionary writes: 43 live flour
+  // offers read "دقيق" and a search for طحين found 2 of them; مكرونة, مشروم,
+  // منقا, بازيلا and كيكة found none (2026-12-25).
+  ['flour', 'دقيق'], // and طحين: see WHOLE_WORDS
+  ['pasta', 'macaroni', 'معكرونه', 'مكرونه', 'باستا'],
+  ['shrimp', 'shrimps', 'prawn', 'prawns', 'روبيان', 'ربيان', 'جمبري'],
+  ['mushroom', 'mushrooms', 'فطر', 'مشروم'],
+  ['peas', 'بازلاء', 'بازيلا', 'بزاليا'],
+  ['fish', 'سمك', 'اسماك'],
+  ['liver', 'كبد', 'كبده'],
+  ['cake', 'cakes', 'كيك', 'كيكه'],
+  ['biscuit', 'biscuits', 'بسكويت', 'بسكوت'],
+  ['ketchup', 'كاتشب', 'كتشب'],
+  ['pickle', 'pickles', 'مخلل', 'مخللات'],
+  ['sausage', 'sausages', 'سجق', 'سوسيس'],
+  ['garbage', 'trash', 'قمامه', 'زباله', 'نفايات'],
+  ['pear', 'pears', 'كمثري', 'اجاص'],
+  ['شيبس', 'شيبسي'],
+  ['كوب', 'اكواب', 'كاسه', 'كاسات'],
   // common brand transliterations (Saudi shoppers search brands in Arabic;
   // flyer OCR often carries only the English brand line, and vice versa)
   ['pepsi', 'بيبسي'],
@@ -193,7 +219,7 @@ const SYNONYMS = [
   ['banana', 'bananas', 'موز'],
   ['apple', 'apples', 'تفاح'],
   ['grape', 'grapes', 'عنب'],
-  ['mango', 'مانجو', 'مانجا'],
+  ['mango', 'مانجو', 'مانجا', 'منقا', 'منجا'],
   ['watermelon', 'بطيخ', 'حبحب'],
   ['pineapple', 'اناناس'],
   ['pomegranate', 'رمان'],
@@ -223,6 +249,13 @@ const SYN_INDEX = (() => {
 export function expandToken(tok) {
   const canonical = canonicalToken(tok);
   return SYN_INDEX.get(canonical) || [canonical];
+}
+
+// The words a raw text may carry for a token: a search of the printed text (SQL,
+// before canonicalMatchText has read it) has to look for each of them.
+export function printedForms(tok) {
+  const forms = expandToken(tok);
+  return [...forms, ...WHOLE_WORDS.filter(([first]) => forms.includes(first)).flatMap((group) => group.slice(1))];
 }
 
 // --- product families ---------------------------------------------------------

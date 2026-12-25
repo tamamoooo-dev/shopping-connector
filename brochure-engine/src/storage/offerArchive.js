@@ -24,7 +24,7 @@
 // (Vision names + size + the flyer's OCR text), searched like price_identities:
 // FTS5 trigram candidates, then exact LIKE rechecks.
 
-import { canonicalMatchText, parseSize, querySize, queryTokens, expandToken } from '../matching.js';
+import { canonicalMatchText, parseSize, querySize, queryTokens, printedForms } from '../matching.js';
 
 export const OFFER_ARCHIVE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS offer_archive (
   id           TEXT PRIMARY KEY,  -- offers.id (store:region:source:offer_id)
@@ -153,7 +153,7 @@ const ftsVariant = (term) => {
 // Every query word must appear (any of its bilingual variants); a size named
 // in the query ("185g", "١٨٥ جم") must appear as a whole number in the text.
 export function buildArchiveSearchQuery(q, limit = 500) {
-  const groups = queryTokens(q).map((token) => expandToken(token));
+  const groups = queryTokens(q).map(printedForms);
   if (!groups.length) return null;
   const size = querySize(q);
   const ctes = [];

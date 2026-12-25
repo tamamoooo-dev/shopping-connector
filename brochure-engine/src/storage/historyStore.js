@@ -17,7 +17,7 @@
 //   pruneStale(cutoffISO, { maxRows })-> Promise<{ identities, points }>
 
 import { queryTokens } from '../offers/contract.js';
-import { expandToken } from '../matching.js';
+import { printedForms } from '../matching.js';
 
 const CHUNK = 80; // stay under SQLite's bound-parameter ceiling
 
@@ -40,7 +40,7 @@ const ftsVariant = (value) => {
 // words. The original LIKE predicates below still recheck every candidate
 // before its old boundary score and last_price ordering are applied.
 export function buildIdentitySearchQuery(q, limit = 250) {
-  const groups = queryTokens(q).map((token) => expandToken(token));
+  const groups = queryTokens(q).map(printedForms);
   if (!groups.length) return null;
 
   const ctes = [];
