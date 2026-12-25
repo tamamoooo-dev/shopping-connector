@@ -74,7 +74,7 @@ check({ name: 'SHAHED STRAWBERRY', nameAr: 'فراولة' }, 'fruits', 'no brand
 check({ name: '', nameAr: 'شمام', brand: 'MUSKMELON' }, 'fruits', 'a "brand" that is the product itself is no brand');
 check({ name: 'NORWEGIAN WHOLE SALMON, 2 - 3 KILO', nameAr: 'سلمون كامل' }, 'fish', 'fish counter');
 check({ name: 'LAMB SHOULDER NZ', nameAr: 'كتف حمل نيوزيلندي' }, 'meat', 'meat counter');
-check({ name: 'Golden Chicken Shawarma (400g)', nameAr: 'شاورما الفروج الذهبي', brand: 'Golden Chicken' }, 'deli', 'shawarma is a product, not a flavour');
+check({ name: 'Golden Chicken Shawarma (400g)', nameAr: 'شاورما الفروج الذهبي', brand: 'Golden Chicken' }, 'chicken-poultry', 'shawarma is a product, not a flavour, and the stores file it with the chicken');
 // Kept beside a brand: the brand's own consensus is fresh, the name carries a
 // frozen mark, or a meat name says it is fresh.
 check({ name: 'Tanmiah Chicken 1000g', nameAr: 'دجاج', brand: 'Tanmiah' }, 'chicken-poultry', "the brand's consensus is fresh chicken");

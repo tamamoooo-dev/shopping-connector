@@ -112,23 +112,74 @@ function freshGuessChallenge({name,nameAr,brand,seen,data}){
   };
 }
 
+const phrase=(...parts)=>new RegExp(parts.join('|'),'i');
+const but=(...words)=>`^(?!.*(?:${words.join('|')})).*`; // a name with none of these words in it
+
 // Never frozen goods, whatever department the store filed them under: Hyper
-// Panda lists every tortilla wrap (Yaumi, Lusine, Switz) as "other frozen food",
-// 244 times since July and none of them frozen; Danube its beef jerky as frozen meat.
-const NEVER_FROZEN=[['bread',/\btortillas?\b(?!.*\bchips?\b)/i],['chips-snacks',/\bjerky\b/i]];
+// Panda lists every tortilla wrap (Yaumi, Lusine, Switz; Mission calls them just
+// "wraps") as "other frozen food", 249 times since July and none of them frozen
+// but Al Kabeer's 875 g bag; Danube its beef jerky as frozen meat; Farm its dried
+// molokhia and dried cranberries as frozen vegetables.
+const NEVER_FROZEN=[
+  ['bread',phrase(but('\\bkab(?:ee|i)r\\b')+'\\btortillas?\\b(?!.*\\bchips?\\b)',
+    but('\\bkab(?:ee|i)r\\b','chicken','beef','meat','turkey','kabab','kebab','falafel','cheese')+'\\bwraps?\\b')],
+  ['chips-snacks',/\bjerky\b/i],
+  ['spices',/\bdr(?:y|ied)\b.*\bmolokh?i|\bmolokh?i\w*\b.*\bdr(?:y|ied)\b/i],
+  ['dates-dried-fruits',/\bdried (?:\w+ )?(?:cran|blue|rasp|straw)?berr(?:y|ies)\b/i],
+];
 
 // With no store category a product goes where the words of its name put it, and
 // one word can hide what it is: "Kiri Cheese Samosas" are no cheese, "Onion
-// Rings" no onions, a "Mixed Vegetable Tray" no kitchenware. These phrases are
-// read before the words. Where a store did file them (since July), it was the
-// same aisle: samosas 116 times of 117, spring rolls 184 of 185, mozzarella
-// sticks 62 of 62, parathas 349 of 350 once the hot "paratha + curry" is out.
+// Rings" no onions, a "Tomato Tray Pack" no kitchenware, "Lady Finger" no biscuit.
+// One offer in six has come without a category since July, and in the last days of
+// October three in four did. These phrases are read before the words, and the first
+// that fits wins. The numbers say how often the stores that did name a category
+// (since July or August) chose the same aisle; for chicken, whichever of its two.
+const CHICKEN='\\bchi?c?ke?n';
+const DRIED='\\bdr(?:y|ied)\\b';
+const BY_KILO='(?:per kg|/ ?kg\\b|\\(kg\\)|[a-z)] kg$)';
 const NAMED_OUTRIGHT=[
-  ['frozen-food',new RegExp(['\\bmozz?arella (?:cheese )?sticks?\\b','\\bchill?[iy] cheese bites\\b','\\b(?:battered|breaded) onion rings\\b',
+  // The dictionary knows burgers as beef and "air fryer" as a machine: 457 of 458
+  // chicken burgers, 52 of 53 chicken fries, all 600 franks, 225 broasted and 36 air fryer.
+  ['frozen-poultry',phrase(but('beef','veal','mutton','lamb','\\bmeat\\b','\\bbuns?\\b','bread\\b','sandwich','sauce','spice','seasoning','ice cream','combo','meals?\\b','\\+')
+    +`(?:${CHICKEN} ?burgers?\\b|${CHICKEN}\\b.*\\b(?:burgers?|fries|fra?nks?|air ?fryer)\\b|\\b(?:burgers?|air ?fryer)\\b.*${CHICKEN}\\b|\\bbroasted\\b)`,'\\bbutter ?ball\\b.*\\bturkey')],
+  // 164 of 165 without the spices and sandwiches. Fresh or frozen is the maker's to say.
+  ['chicken-poultry',phrase(but('spice','seasoning','sauce','\\bmix\\b','bowl','sandwich','\\bsaj\\b','\\bwraps?\\b','rice','combo','meals?\\b','almarai','kwality','\\+')
+    +`${CHICKEN}\\b.*\\bshaw[ae]?rma\\b`)],
+  // Samosas 116 of 117, spring rolls 184 of 185, mozzarella sticks 62 of 62, parathas
+  // 349 of 350 once the hot "paratha + curry" is out, potato fries 978 of 982, hash
+  // browns 43 of 43, the pizzas of the frozen houses 117 of 118, and Al Kabeer's tortillas.
+  ['frozen-food',phrase('\\bmozz?arella (?:cheese )?sticks?\\b','\\bchill?[iy] cheese bites\\b','\\b(?:battered|breaded) onion rings\\b',
     '\\bsamosas?\\b(?! strainer)','\\bspring rolls?\\b(?!.*\\bjam\\b)','\\bmini pizzas?\\b(?! snack)','\\bfrozen (?:ready )?meals?\\b',
-    '^(?!.*(?:\\+|\\bcombo\\b|chicken|liver|beef|mutton|curry)).*\\bparathas?\\b'].join('|'),'i')],
-  ['frozen-fruits-veg',/\bfrozen (?:sweet ?corn|vegetables|spinach|berries|fruits)\b/i],
-  ['vegetables',/\b(?:mixed vegetables?|chill?i) tray\b/i],
+    but('\\+','\\bcombo\\b','chicken','liver','beef','mutton','curry')+'\\bparathas?\\b','\\bfrozen chapp?ath?i\\b','\\bkab(?:ee|i)r\\b.*\\btortillas?\\b',
+    but(CHICKEN,'\\bckn\\b','nugget','\\bcombo\\b','\\+',"\\blay'?s\\b",'ketchup','sauce','cutter','slicer')+'\\b(?:fries|hash ?browns?)\\b',
+    '\\b(?:dari|sunbulah|vibi|oetker|ristorante)\\b.*\\bpizzas?\\b(?! (?:cheese|sauce))')],
+  // What the frozen houses sell of vegetables, 1,063 of 1,064, and of fruit, 449 of 449.
+  ['frozen-fruits-veg',phrase('\\bfrozen (?:sweet ?corn|vegetables|spinach|berries|fruits)\\b',
+    but(CHICKEN,'broasted','roasted','zing','rings','pizza','noodle','pasta','burger','nugget','rolls?\\b','soup','biry?[ai]ni','yogh?urt','juice','jam\\b','\\bcanned\\b','red beans','foul','tomato')
+    +"\\b(?:sadia|al ?kabeer|sunbulah|emborg|montana|dari|seara|daward|foody'?s?|marietta)\\b.*"
+    +'\\b(?:sweet ?corn|corn|beans?|peas|vegeta?bles?|okra|spinach|molokh?iy?a|broccoli|cauliflower|carrots?|onions?|squash|(?:straw|blue|black|rasp)?berr(?:y|ies)|mango|guava|pomegranate|pineapple|fruits?)\\b')],
+  // Fish, unless it is a can or a cat's: 45 of 45.
+  ['fish',phrase(but('light meat','\\boil\\b','salad','pepper','\\bpep\\b','canned','\\btin\\b','sandwich','sauce','\\bcats?\\b')
+    +`(?:\\btuna (?:steaks?|black)\\b|\\b(?:black|fresh) tuna\\b|\\btuna\\b.*${BY_KILO})`)],
+  // Mark & Save's Egyptian mangoes, and fruit in a tray: Growmark's lemons and mandarins.
+  ['fruits',phrase('\\bmango\\b.*\\bmolokh?i','\\b(?:apples?|apricots?|avocados?|bananas?|cherr(?:y|ies)|clementines?|figs?|grapes?|guavas?|kiwis?|lemons?|limes?|mandarins?|mango(?:es)?|melons?'
+    +'|nectarines?|oranges?|papayas?|peach(?:es)?|pears?|pineapples?|plums?|pomegranates?|strawberr(?:y|ies))\\b.*\\btray pack\\b')],
+  // Dried peas, by the kilo as well: 16 of 16.
+  ['pulses-grains',phrase(but('\\bchick')+`(?:\\bpeas?\\b.*(?:${DRIED}|${BY_KILO})|(?:\\b(?:split|black)\\b|${DRIED}).*\\bpeas\\b)`)],
+  // Pickled and dressed vegetables from the olive counter: 76 of 80.
+  ['canned-food',/\bmixed vegetables? (?:salad|pickles?)\b|\bpickled mixed veg/i],
+  // Trays and bunches 16 of 17, lady finger (okra) 67 of 71, eggplant 201 of
+  // 203, ginger 24 of 24, beans by the kilo 45 of 45 without the dried ones, corn by the kilo
+  // or the crate 46 of 46 without the seeds, mushrooms that are not a can 52 of 53.
+  ['vegetables',phrase('\\b(?:mixed vegetables?|chill?i) tray\\b',but(CHICKEN,'beef','meat','fish')+'\\btray pack\\b',
+    '\\b(?:molokhia|coriander|parsley|mint|green|spinach|onion|dill|rocca|radish)\\b.*\\bbunch\\b',
+    but('biscuit','savoiardi','boudoir','bonomi','caca?o','cocoa','choco','cookies','cake')+"\\blad(?:y|ies)'?s? ?fingers?\\b",'\\begg plants?\\b',
+    but(DRIED,'powder','ground','pickled','\\btea\\b')+`\\bginger\\b.*(?:\\bchina\\b|${BY_KILO})`,
+    but(DRIED,'kidney','black','white','lima','lupin','\\bred\\b','coffee','cocoa','roasted','broad','baked','mung','soya?')+`\\bbeans?\\b.*${BY_KILO}`,
+    but(DRIED,'\\bpop','seed','roasted','cracker','chips','snack','flakes')+`\\bcorn\\b.*(?:\\bthermo\\b|\\bsaudi\\b|\\bksa\\b|${BY_KILO})`,
+    but('sauce','soup','pasta','pizza','noodle','risotto','canned','gloria','chtoura','\\btin\\b')+'(?:\\b(?:white|brown|fresh|shimeji|portobello|enoki|shiitake)\\b.*\\bmushrooms?\\b'
+      +'|\\bmushrooms?\\b.*\\b(?:white|brown|fresh|oyster|box|tray|packet|punnet)\\b)')],
 ];
 
 // `input`: the names, brand and retailer category, and — when the caller has

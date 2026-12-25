@@ -23,8 +23,9 @@ import { normalizeText } from '../matching.js';
 import { resolveBrand } from '../lexicon/brands.js';
 import { FRESH_TO_FROZEN, PROCESSED_MARK_TERMS, SAYS_THAWED } from './mapping.js';
 
-// Only these have a fresh counter of their own. Frozen fruit and vegetables are
-// never returned: nothing on a tile tells a bag from a crate.
+// Only these have a fresh counter of their own. A store's frozen fruit and
+// vegetables are not returned: nothing on a tile tells a bag from a crate. For
+// the two exceptions see FROZEN_VEG below.
 const FROZEN_TO_FRESH = { 'frozen-poultry': 'chicken-poultry', 'frozen-meat': 'meat', 'frozen-fish': 'fish' };
 const FRESH_COUNTERS = new Set(Object.values(FROZEN_TO_FRESH));
 
@@ -37,11 +38,18 @@ const SAYS_FROZEN = /fr[aeiou]?z[aeiou]?n|freeen|مجمد/i;
 const SAYS_CHILLED = /\bchill?ed\b|مبرد/i;
 // "Fresh" proves something in the NAME only (pictures: 80 of 80). On frozen packs
 // it is a boast: "freshly frozen", "resealable to keep fresh", "مجمدة وهي طازجة".
-const NAME_SAYS_FRESH = /\bfresh\b|طازج|butcher|بوتشر/i;
+// An English name that says it overrules a store's "frozen" too, 26 times of 26
+// since July: Carrefour's Haboor ("100% fresh local"), Al Wafa's fresh duck,
+// Astra's fresh quail. The Arabic one does not: "سمك طازج زينج" was a frozen Zing.
+// Nor does the meat inside: "breaded nuggets! made from FRESH Saudi chicken".
+const FRESH_WORD = /\bfresh\b|طازج|butcher|بوتشر/i;
+const MADE_FROM = /\bmade (?:from|with|of)\b.*|مصنوع\S* من.*/i;
+const saysFresh = (name) => FRESH_WORD.test(name.replace(MADE_FROM, ''));
 const TILE_SAYS_FRESH = /\bfresh chicken\b|دجاج طازج/i; // Sadia's and Al Bashayer's chilled lines
 
-// A price per kilo and no brand: weighed at a counter, not taken from a freezer.
-const PER_KILO = /(?:^|[ (/])(?:per kg|per kilo|للكيلو|بالكيلو|kg كيلو|كيلو kg|kilo الكيلو|الكيلو kilo|kilo كيلو|كيلو kilo)(?=[ )]|$)/i;
+// A price per kilo (or per bunch) and no brand: weighed at a counter, not taken
+// from a freezer.
+const PER_KILO = /(?:^|[ (/])(?:per ?kg|per kilo|per bunch|للكيلو|بالكيلو|للحزمه|kg كيلو|كيلو kg|kilo الكيلو|الكيلو kilo|kilo كيلو|كيلو kilo)(?=[ )]|$)|\/ ?kg\b|\(kg\)/i;
 const SMOKED = /smoked|مدخن/i; // sold packed, and filed both ways by the stores
 
 // --- what the product is ------------------------------------------------------------
@@ -81,7 +89,17 @@ const MINCED_AR = /مفروم/;
 const ROLL = /\b(?:350|400) ?(?:g|gm|gms|gr|grams?)\b/i;
 const KUBBA = /\bk[iue]bb/i; // a bag of frozen balls, never sold by the kilo
 const SHELLED = /\bpeeled\b|\bdeveined\b|\bbattered\b/i; // shrimps: a freezer bag, 23 of 23 since July
-// Whole chickens by the carton ("10 x 1000g") are frozen: 72 of 72.
+// Two kinds of vegetables come back from the freezer. Farm's own 200 g bag of
+// molokhia, with no brand, holds the fresh leaves (October and December); every
+// frozen one weighs 400 g or more, 494 of 494 since July. And where no store
+// named a category, the word alone (okra, molokhia, tapioca) said "frozen": by the
+// kilo or the bunch they are fresh, as the stores filed them 59 times of 59.
+const FROZEN_VEG = 'frozen-fruits-veg';
+const FRESH_LEAVES = /^m[ou]l+[ou]+k+h?[iy]+h?a?h?\b(?!.*\bdr(?:y|ied)\b)[^/&+]*$/i;
+const SMALL_BAG = /(?:^|[^\d.])(?:1\d\d|2[0-4]\d|250) ?(?:g|gm|gms|gr|grams?)\b/i;
+// Whole chickens by the carton ("10 x 1000g") are frozen, 72 of 72, and so is
+// every 2.5 kg bag of chicken, 36 of 36.
+const CATERING = /\b2[.,]5 ?(?:kg|kilo)/i;
 const CARTON = /(?:^|[^\d.])(?:[5-9]|[12]\d)\s*[x×*]\s*\d{3,4}\s*(?:g|gm|gms|gr|grams?|جم|غ|جرام|غرام)?(?![\d.a-z])/i;
 // The delicatessen's goods carry the same brands and are chilled — but not the
 // smoked franks (Seara 340 g: a frozen pack, filed frozen by every store).
@@ -112,7 +130,8 @@ const textOf = (value) => (Array.isArray(value) ? value.join(' ') : String(value
 // `aisle` is where the store's category (or, without one, the name) puts the
 // product. Returns where it belongs, and the reason when that is elsewhere:
 //   { aisle, why: null | 'says_frozen' | 'frozen_house' | 'frozen_form'
-//                      | 'by_the_kilo' | 'chilled_pack' }
+//                      | 'thawed' | 'by_the_kilo' | 'says_fresh' | 'chilled_pack'
+//                      | 'fresh_leaves' }
 //
 //   name, nameAr   the names the card shows
 //   brand          the brand as typed by the reader
@@ -124,13 +143,13 @@ export function freshOrFrozen(aisle, seen = {}) {
   const stay = { aisle, why: null };
   const frozenAisle = FRESH_TO_FROZEN[aisle];
   const freshAisle = FROZEN_TO_FRESH[aisle];
-  if (!frozenAisle && !freshAisle) return stay;
+  if (!frozenAisle && !freshAisle && aisle !== FROZEN_VEG) return stay;
 
   const en = String(seen.name || ''), ar = String(seen.nameAr || ''), name = `${en} ${ar}`;
   // Thawed goods ("Defrosted beef kidney") lie on the fresh counter whatever
-  // the Arabic beside them says. Read in the name only: frozen packs print
-  // "no need to defrost the whole pack".
-  if (SAYS_THAWED.test(name)) return stay;
+  // the Arabic beside them says, and 137 times of 138 the store files them there.
+  // Read in the name only: frozen packs print "no need to defrost the whole pack".
+  if (SAYS_THAWED.test(name)) return freshAisle ? { aisle: freshAisle, why: 'thawed' } : stay;
   const tile = printedText(seen.searchText, seen.category);
   const said = `${name} ${textOf(seen.attributes)} ${tile}`;
   const saysFrozen = SAYS_FROZEN.test(said);
@@ -138,16 +157,16 @@ export function freshOrFrozen(aisle, seen = {}) {
   // An English name that says frozen settles it ("Fresh Frozen Chicken", "freshly
   // frozen"). Otherwise a chilled or fresh said beside a frozen proves neither;
   // and "طازج" beside an English "tender" is that word mistranslated.
-  const calledFresh = !SAYS_FROZEN.test(en) && (saysChilled || NAME_SAYS_FRESH.test(en)
-    || (NAME_SAYS_FRESH.test(ar) && !SAYS_FROZEN.test(ar) && !TENDER.test(en)));
+  const calledFresh = !SAYS_FROZEN.test(en) && (saysChilled || saysFresh(en)
+    || (saysFresh(ar) && !SAYS_FROZEN.test(ar) && !TENDER.test(en)));
 
   const poultry = aisle === 'chicken-poultry' || aisle === 'frozen-poultry';
   const ids = (seen.brands?.length ? seen.brands
     : String(seen.brand || '').split(/\/| or /i).map((brand) => resolveBrand(brand).brand_id)).filter(Boolean);
   const words = ` ${normalizeText(`${seen.brand || ''} ${en}`)} `;
   const freshHouse = ids.some((id) => FRESH_HOUSES.has(id));
-  const byTheKilo = !ids.length && !String(seen.brand || '').trim() && !SMOKED.test(name)
-    && (PER_KILO.test(name) || PER_KILO.test(tile));
+  const branded = ids.length > 0 || !!String(seen.brand || '').trim();
+  const byTheKilo = !branded && !SMOKED.test(name) && (PER_KILO.test(name) || PER_KILO.test(tile));
 
   if (frozenAisle) {
     const frozen = (why) => ({
@@ -166,14 +185,20 @@ export function freshOrFrozen(aisle, seen = {}) {
     const minced = en ? MINCED.test(en) : MINCED_AR.test(ar);
     const pack = `${en} ${seen.size || ''}`;
     const form = PROCESSED.test(name)
-      || (poultry && (KUBBA.test(name) || minced || CARTON.test(pack) || (TENDER.test(name) && !ids.includes('tanmiah'))))
-      || (aisle === 'meat' && minced && !!String(seen.brand || '').trim() && ROLL.test(pack))
+      || (poultry && (KUBBA.test(name) || minced || CARTON.test(pack) || CATERING.test(pack) || (TENDER.test(name) && !ids.includes('tanmiah'))))
+      || (aisle === 'meat' && minced && branded && ROLL.test(pack))
       || (aisle === 'fish' && SHELLED.test(en));
     return form ? frozen('frozen_form') : stay;
   }
 
   if (saysFrozen) return stay;
+  if (aisle === FROZEN_VEG) {
+    if (byTheKilo && !seen.category) return { aisle: 'vegetables', why: 'by_the_kilo' };
+    const leaves = !branded && FRESH_LEAVES.test(en) && SMALL_BAG.test(`${en} ${seen.size || ''}`);
+    return leaves ? { aisle: 'vegetables', why: 'fresh_leaves' } : stay;
+  }
   if (byTheKilo) return { aisle: freshAisle, why: 'by_the_kilo' };
+  if (saysFresh(en || ar)) return { aisle: freshAisle, why: 'says_fresh' };
   if (poultry && freshHouse && CHILLED_PACK.test(name) && !PROCESSED.test(name) && !TENDER.test(name)) {
     return { aisle: freshAisle, why: 'chilled_pack' };
   }

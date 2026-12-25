@@ -48,6 +48,14 @@ const CARDS = [
   ['chicken-poultry', 'chilled_pack', FROZEN, 'ENTAJ CHICKEN SHAWARMA', 'إنتاج شاورما دجاج', 'Entaj', { size: '400g' }],
   ['chicken-poultry', 'chilled_pack', FROZEN, 'WATANIA MARINATED CHKN MANDI SP', 'دواجن الوطنية دجاج مندي حار', 'Watania', { attributes: ['marinated', 'fresh'] }],
   ['chicken-poultry', 'chilled_pack', FROZEN, 'Al Youm Mannitated Whole Chicken Spicy / Curry / Kabria / Mandi 750 gm', null, 'Al Youm / ALROUM', {}],
+  // The English name says fresh.
+  ['meat', 'says_fresh', 'frozen-meat', 'Haboor Beef burger fresh 400G', 'هابور برجر لحم بقري طازج ٤٠٠غ [٤×١٠٠غ]', 'Haboor', {}],
+  ['meat', 'says_fresh', 'frozen-meat', 'Astra Fresh Quail 600Gm', 'سمان أسترا فريش 100 جرام', 'Astra', {}],
+  ['chicken-poultry', 'says_fresh', FROZEN, 'watania fresh chicken 1000cm', 'الوطنيه دجاج كامل طازج جم', 'Watania', {}],
+  ['fish', 'thawed', 'frozen-fish', 'HALF SHELL MUSSELS DEFROSTED 150GM', 'بلح البحر نصف صدفة مفكوك التجميد ١٥٠ جرام', null, {}],
+  // The bag of fresh leaves, the store's own.
+  ['vegetables', 'fresh_leaves', 'frozen-fruits-veg', 'MOLOKHIYA', 'ملوخية', null,
+    { size: '200 GR', searchText: '4 99 bag كيس ملوخيه 200 غرام molokhiya 200 gr farm المزرعه frozen fruits veg' }],
 
   // --- rightly filed: nothing moves ------------------------------------------------
   // Thawed goods lie on the fresh counter, frozen once as they were.
@@ -64,6 +72,9 @@ const CARDS = [
   // Tanmiah's "tender" is a marinated tray; a cup of chicken stays where it is.
   ['chicken-poultry', null, FRESH, 'Tanmiah Tender Chicken Breast Tandoori / Butter Chicken / BBQ', null, 'Tanmiah', { size: '400g' }],
   ['chicken-poultry', null, FRESH, 'TANMIAH CHICKEN BREAST BONELESS', 'صدور دجاج بدون عظم', 'Tanmiah', { size: '450G' }],
+  // "محمده" is no misread "مجمدة": this badge says مبردة, chilled.
+  ['meat', null, BUTCHER, 'BABY BEEF BETELLO BONE/IN PKS', 'عجل بتلو بالعظم ب', null,
+    { attributes: ['Bone-in'], searchText: 'chilled كيلو 34 95 عجل بتلو بالعظم ب baby beef betello bone in pks محمده prime supermarket meat fresh chilled' }],
   // The store's word for fresh meat stands: the butcher makes burgers too.
   ['meat', null, BUTCHER, 'Haboor Beef Burger', 'برجر لحم بقري هبور', 'Haboor', { size: '400g' }],
   ['meat', null, BUTCHER, null, 'برجر لحم', null, {}],
@@ -73,8 +84,17 @@ const CARDS = [
   ['frozen-poultry', null, FROZEN, 'Frozen Whole Duck', 'بطة كاملة مجمدة', null, { searchText: 'frozen whole duck chilled per kg almadina frozen chicken poultry' }],
   ['frozen-poultry', null, FROZEN, 'Radwa Whole Chicken', 'دجاج رضوى كامل', 'Radwa', { size: '1000g' }],
   ['frozen-fish', null, 'frozen-fish', 'Gourmata Smoked Salmon Per Kg', null, null, {}],
+  // Entaj's hearts, a chilled tray the shop froze: it prints "مجمدة" under them.
+  ['frozen-poultry', null, FROZEN, 'ENTAJ CHICKEN HEARTS', 'إنتاج قلوب دجاج مجمدة', 'Entaj', { size: '400GM', searchText: 'قلوب دجاج chicken hearts ميرد chilled' }],
+  // The Arabic "fresh" is a misreading, or stands beside a "frozen".
+  ['frozen-fish', null, 'frozen-fish', 'Zing Fish Fillet', 'سمك طازج زينج', null, {}],
+  ['frozen-fish', null, 'frozen-fish', 'FROZEN OR FRESH PEELED SHRIMPS', 'روبيان مقشر محمد أو طازج', null, {}],
+  // Fresh was the meat they were made from.
+  ['frozen-poultry', null, FROZEN, 'TANMIAH BREADED CHICKEN NUGGETS', 'ناجتس دجاج بالبقسماط، تنمية', 'Tanmiah',
+    { size: '350 g', searchText: '100 saudi سعودي مصنوع من دجاج سعودي طازج tanmiah breaded chicken nuggets made from fresh saudi chicken meat themari price 11 99 الحبه each' }],
   // Frozen fruit and vegetables are never sent to the fresh aisle.
   ['frozen-fruits-veg', null, 'frozen-fruits-veg', 'Garden Fresh Green Peas', null, 'Garden Fresh', { searchText: 'garden fresh green peas per kg chilled' }],
+  ['frozen-fruits-veg', null, 'frozen-fruits-veg', 'Molokhia', 'ملوخية', null, { size: '400Gm' }],
 ];
 
 const AISLE_OF = {
@@ -123,7 +143,43 @@ const NO_CATEGORY = [
   ['vegetables', 'Chili Tray', 'فلفل حار طبق', null, {}],
   ['spices', 'Fried Onion', 'بصل مقلي', 'Onion Dehydration', { size: '400g' }],
   ['deli', 'Marinated Mix Cold Cuts With Olive Spicy Per Kg', null, null, {}],
+  ['frozen-poultry', 'Sadia Chicken Burger', 'دجاج ساديا', 'Sadia', {}],
+  ['frozen-poultry', 'AMERICANA Chicken Fries 400G', 'أميركانا فريز الدجاج - 400جم', 'AMERICANA', {}],
+  ['frozen-poultry', 'AMERICANA CHICKEN AIR FRYER STRIPS REGULAR / ZINGZ 700GR', 'أمريكانا ستريس الدجاج بالمقلاة الهوائية العادية / زينغز 700 غرام', 'AMERICANA', {}],
+  ['frozen-poultry', 'BUTTER BALL WHOLE TURKEY', 'ديك رومي كامل باتر بول', 'Butter Ball', {}],
+  // Shawarma is the maker's: Seara's is frozen, Entaj's chilled, a 2.5 kg bag frozen.
+  ['frozen-poultry', 'SEARA CHICKEN SHAWARMA 600G', 'سيارا شاورما دجاج (600 غم)', 'SEARA', {}],
+  ['chicken-poultry', 'ENTAJ CHICKEN SHAWARMA 400G', 'إنتاج شاورما دجاج (400 غم)', 'ENTAJ', {}],
+  ['frozen-poultry', 'PRIME CHICKEN SHAWARMA 2.5KG', 'النخبة شاورما دجاج ٢.٥ كيلو', 'PRIME', {}],
+  ['frozen-food', 'McCain Straight Cut Fries', 'ماكين بطاطس مقلية ٢.٥ كجم', 'McCain', {}],
+  ['frozen-food', 'Al Kabeer Spicy Tortilla Wraps 875gm', 'الكبير لفائف التورتيلا', 'Al Kabeer', {}],
+  ['frozen-fruits-veg', 'Dari Squash Cubes 400g', 'مكعبات قرع داري', 'Dari', {}],
+  ['frozen-fruits-veg', 'SUNBULAH STRAWBERRY 800GR', 'السنبلة فراولة', 'Sunbulah', {}],
+  // Okra, molokhia and tapioca are "frozen" to the word list, and by the kilo fresh.
+  ['frozen-fruits-veg', 'OKRA', 'بامية', null, {}],
+  ['vegetables', 'OKRA', 'باذنجان', null, { searchText: 'okra kg كيلو' }],
+  ['vegetables', 'OKRA HINDI', 'بامية هندية', null, { searchText: 'okra hindi بامية هندية كيلو kilo' }],
+  ['vegetables', "LADY'S FINGER (BHINDI), INDIA", 'بامية، الهند', null, {}],
+  ['vegetables', 'Lady Finger Per Kg', 'باذنجان سيدات لكل كيلوغرام', null, {}],
+  ['vegetables', 'Tapioca Per Kg', 'تايوكا سربلانكي', null, {}],
+  ['vegetables', 'MOLOKHIA GREEN BUNCH', 'مطوحية خضراء', null, { searchText: 'molokhia green bunch per bunch للحزمه' }],
+  ['vegetables', 'Growmark Tomato Tray Pack', 'صحن طماطم', 'Growmark', {}],
+  ['vegetables', 'WHITE MUSHROOM, 250 GRAMS, OMAN', 'فطر أبيض، 250 جرام، عمان', null, {}],
+  ['vegetables', 'Sweet Corn Per Kg', 'ذرة حلوة للكيلو', null, {}],
+  ['vegetables', 'Ginger China 1kg', 'زنجبيل صيني 1 كغ', null, {}],
+  ['fruits', 'Growmark Premium Peach Tray Pack', 'جرو مارك خوخ صحن فلين', 'Growmark', {}],
+  ['fruits', 'Mango molokhia', 'مانجو ملكية', null, {}],
+  ['fish', 'Tuna White/Kg', 'سمك تونة أبيض / كيلو', null, {}],
+  ['fish', 'Tuna White Kg', 'لكل كجم', null, {}],
   // …and what only looks like one of those.
+  ['frozen-poultry', 'Tanmia BREADED CHICKEN NUGGETS! 100% SAUDI Made from FRESH Saudi Chicken Meat VEGGIE COATING', 'التنمية ناجتس الدجاج بالبقسماط (بلس) 600 جرام', 'Tanmia', {}],
+  ['pulses-grains', 'Green Peas /Kg', 'الازالة الخضراء / كجم', null, {}],
+  ['canned-food', 'Dari Beans with Tomatoes', 'داري فاصوليا بالطماطم', 'Dari', {}],
+  ['canned-food', 'LUPIN BEANS (KG)', 'ترمس حب (كغم)', null, {}],
+  ['canned-food', 'CHTOURA GARDEN MUSHROOM WHITE 425GM', null, 'Chtoura Garden', {}],
+  ['canned-food', 'Mixed Vegetables Salad (Per Kg)', 'سلطة خضار مشكلة (لكيلو)', null, {}],
+  ['biscuits', 'Corn Crackers Assorted Per Kg', 'مقرمشات الذرة متنوعة للكيلو', null, {}],
+  ['biscuits', 'FORNO BONOMI REGULAR OR CACAO LADY FINGER, 200 GRAMS', 'فورنو بونومي عادي أو بالكاكاو', 'FORNO BONOMI', {}],
   ['kitchen-dining', 'Cf Samosa Strainer Wooden Hand 16Cm', 'مصفاة سمبوسة', null, {}],
   ['chicken-poultry', 'CHICKEN CHUKKA PARATHA 2 PC COMBO', null, null, {}],
 ];
@@ -136,8 +192,13 @@ for (const [aisle, name, nameAr, brand, more] of NO_CATEGORY) {
 // A store's wrong department for goods that are never frozen.
 for (const [aisle, name, category] of [
   ['bread', 'Yaumi Tortilla Wrap', 'other-frozen-food'],
+  ['bread', 'MISSION ORIGINAL WRAPS 320 GR / 378 GR', 'other-frozen-food'],
+  ['bread', 'Sunbulah Plain Tortilla Bread (240g)', 'other-frozen-food'],
+  ['spices', 'SOLO DRY MOLOKHIA', 'frozen-fruits-veg'],
+  ['dates-dried-fruits', 'almehbaj dried cranberry 250g', 'frozen-fruits-veg'],
   ['chips-snacks', 'Beef Jerky Peppered', 'frozen-meat'],
   ['frozen-food', 'Tortilla Chips Chicken Bake', 'other-frozen-food'],
+  ['frozen-food', 'Al Kabeer Spicy Tortilla Wraps 875gm', 'other-frozen-food'],
 ]) {
   assert.equal(classifyArchivedProduct({ name, category, source: 'd4d' }).aisle, aisle, name);
   checks += 1;
