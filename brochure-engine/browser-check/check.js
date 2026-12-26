@@ -30,7 +30,9 @@
   const enc = encodeURIComponent;
 
   class Stop extends Error {}
-  const looksBlocked = (text) => /attention required|just a moment|cf-chl|captcha|access denied/i.test(text || '');
+  // Cloudflare's and Akamai's challenge pages (noon.com: HTTP 200, "Powered
+  // and protected by Akamai", sec-if-cpt-container; 2026-12-11).
+  const looksBlocked = (text) => /attention required|just a moment|cf-chl|captcha|access denied|sec-if-cpt|scf-akamai|_sec\/cp_challenge/i.test(text || '');
   // A refusal (403, 429) stops the whole check. A server error (5xx) is asked
   // once more after a pause (Carrefour answered one phrase 500, 2026-11-03,
   // and 200 a minute later); still failing, that phrase is unanswered and the

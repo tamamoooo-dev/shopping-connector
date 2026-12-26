@@ -42,6 +42,17 @@ for(const [q,name] of [
  ['باجة','باجا تشكيلة مكسرات فاخرة'],
  ['باجا مكسرات','باجة مكسرات مشكلة اكسترا 120 جرام'],
 ])assert.ok(matchStage({name},q)>=3,`${q} -> ${name}`);
+// Roasted: مشوي/مشوية and محمص/محمصة are one word; noon.com names Baja's BBQ tin
+// "ومحمصة" (owner searched "باجا مشوية", 2026-12-11).
+for(const [q,name] of [
+ ['باجا مشوية','باجا مكسرات مشكلة ومحمصة 450 جم'],
+ ['باجة مكسرات مشوية','باجا مكسرات مشكلة ومحمصة 450 جم'],
+])assert.ok(matchStage({name},q)>=2,`${q} -> ${name}`);
+for(const [q,name] of [
+ ['باجة مشوية','باجا مشكل ديلوكس مشوي 280جرام'],
+ ['فول سوداني محمص','فول سوداني مشوي 140 جرام'],
+])assert.ok(matchStage({name},q)>=3,`${q} -> ${name}`);
+assert.ok(matchStage({name:'باجا مكسرات مشكلة غير مملحة 450 جم'},'باجا مشوية')<2,'unsalted is not roasted');
 for(const [q,name] of [
  ['ويفر رينجو','Loacker Wafer'],
  ['زبادي يوناني نادك','Almarai Greek Yoghurt'],

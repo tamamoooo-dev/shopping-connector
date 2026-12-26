@@ -29,6 +29,19 @@ function loadExtension(fetchImpl) {
   return context;
 }
 
+// The start of noon.com's Akamai puzzle page (HTTP 200, 2.6 KB; 2026-12-11).
+const AKAMAI_PAGE = `<!DOCTYPE html>
+<html>
+<body><script type="text/javascript" src="/aB1cD2/eF3g?v=0&amp;t=1"></script>
+<div id="sec-if-cpt-container" role="main" style="display: none">
+    <div class="behavioral-content">
+        <div class="scf-akamai-logo-sec-abc">
+            <p class ="scf-akamai-protected-by">Powered and protected by</p>
+        </div>
+    </div>
+</div>
+</body></html>`;
+
 function fakeFetch(answer) {
   const asked = [];
   const fn = async (url, init) => {
@@ -73,12 +86,17 @@ function fakeFetch(answer) {
     { status: 403, body: '<html><title>Access Denied</title></html>' },
     { status: 429, body: 'slow down' },
     { status: 200, body: '<html><head><title>Just a moment...</title></head></html>' },
+    { status: 200, body: AKAMAI_PAGE },
   ]) {
     const fetchImpl = fakeFetch(answer);
     const out = await loadExtension(fetchImpl).readNoon('milk');
     assert.equal(out.refused, true, JSON.stringify(answer).slice(0, 80));
     assert.equal(fetchImpl.asked.length, 1);
   }
+  // Carrefour reads the same challenge list.
+  const fetchImpl = fakeFetch({ status: 200, body: AKAMAI_PAGE });
+  assert.equal((await loadExtension(fetchImpl).readCarrefour('حليب')).refused, true);
+  assert.equal(fetchImpl.asked.length, 1);
 }
 {
   // A page without its data, or with hits it cannot read, is an error, not "no products".

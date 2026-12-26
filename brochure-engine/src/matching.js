@@ -164,6 +164,9 @@ const SYNONYMS = [
   ['butter', 'زبده'],
   // fat-content descriptors: "منزوع الدسم" and "خالي الدسم" both mean skimmed
   ['skimmed', 'skim', 'منزوع', 'خالي'],
+  // Roasted: noon.com names Baja's BBQ tin "مكسرات مشكلة ومحمصة" while the tin
+  // and Noon Minutes say مشوي (owner searched "باجا مشوية", 2026-12-11).
+  ['مشوي', 'مشويه', 'محمص', 'محمصه'],
   ['squares', 'مربعات'],
   // household + personal-care staples that flyer shoppers actually search
   ['tuna', 'تونه', 'تونا', 'تن'],
