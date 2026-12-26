@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createD1BrowseStore } from './browseStore.js';
 import { createD1EnrichStore } from './enrichStore.js';
 import { createD1VisionVerificationStore } from './visionVerificationStore.js';
 import { createSqliteD1, insertOffers } from './testSqliteD1.mjs';
@@ -232,6 +233,38 @@ await test('registry sighting stats read the week/band index, not every sighting
       COUNT(*) AS sightings
     FROM product_sightings GROUP BY week ORDER BY week DESC LIMIT 12`);
   assert.match(weekly, /COVERING INDEX ix_sightings_week_band/);
+  close();
+});
+
+// 2026-12-22: every Browse list joined a GROUP BY over the whole price history,
+// 530,000 rows on production D1, and three lists in a row made D1 refuse the
+// next ones as overloaded.
+await test('a Browse list looks up price history only for the products on its page', async () => {
+  const { db, raw, close } = createSqliteD1(['schema.sql']);
+  const ids = Array.from({ length: 9 }, (_, i) => `store:region:d4d:${i}`);
+  insertOffers(raw, ids.map((id) => ({ id, name: `Product ${id}`, price: 10 })));
+  raw.exec(`UPDATE offers SET brochure_id = 'b', page_index = 0, brand_slug = 'almarai', old_price = 20,
+    identity = CASE WHEN offer_id < 8 THEN 'ph_' || offer_id END`);
+  const point = raw.prepare('INSERT INTO price_history (identity, week, price, observed_at) VALUES (?,?,?,?)');
+  [12, 9, 10].forEach((price, week) => point.run('ph_0', `2026-07-0${week + 1}`, price, '2026-07-01'));
+
+  const asked = [];
+  const spy = { prepare: (sql) => ({ bind: (...args) => { asked.push([sql, args]); return db.prepare(sql).bind(...args); } }) };
+  const store = createD1BrowseStore(spy);
+  for (const lens of [{ hasDrop: true }, { brand: 'almarai' }, { include: [{ source: 'd4d', categories: ['rice'] }] }]) {
+    const pages = [];
+    for (const offset of [0, 4, 8]) pages.push(...await store.list({ ...lens, currentOn: '2026-07-20', limit: 4, offset }));
+    // Equal deals: the pages still hold each product once.
+    assert.deepEqual(pages.map((r) => r.id), ids);
+    assert.deepEqual([pages[0].min_price, pages[0].max_price, pages[0].points], [9, 12, 3]);
+    for (const row of [pages[1], pages[8]]) assert.deepEqual([row.min_price, row.max_price, row.points], [null, null, null]);
+  }
+  await store.candidates('2026-07-20');
+  for (const [sql, args] of asked) {
+    const plan = details(raw, sql, ...args);
+    assert.doesNotMatch(plan, /SCAN price_history/);
+    assert.match(plan, /SEARCH price_history USING .*INDEX .*\(identity=\?\)/);
+  }
   close();
 });
 

@@ -33,8 +33,9 @@ import {
 let passed = 0;
 function test(name, fn) {
   try {
-    fn();
+    const done = fn();
     passed += 1;
+    return done; // for a test that must end before the next one starts
   } catch (err) {
     console.error(`✗ ${name}`);
     console.error(`  ${err.message}`);
@@ -629,10 +630,8 @@ await (async () => {
     assert.ok(Array.isArray(body.departments) && body.departments.length);
   });
 
-  // The edge cache, with a Map standing in for Cloudflare's. Pins the
-  // 2026-11-15 defect: writes cleared `/browse` while the app's entry lived
-  // under `/browse?v=...`, so a new flyer never reached the cached summary.
-  test('route: a write that reshapes Browse makes the next summary a new build', async () => {
+  // The edge cache, with a Map standing in for Cloudflare's.
+  async function withEdge(run) {
     const edge = new Map();
     const hadCaches = Object.prototype.hasOwnProperty.call(globalThis, 'caches');
     const before = globalThis.caches;
@@ -647,6 +646,16 @@ await (async () => {
         async get(key) { return stored.has(key) ? { bytes: stored.get(key), contentType: 'text/plain' } : null; },
         async put(key, bytes) { stored.set(key, bytes); },
       };
+      await run(cachedCtx);
+    } finally {
+      if (hadCaches) globalThis.caches = before; else delete globalThis.caches;
+    }
+  }
+
+  // Pins the 2026-11-15 defect: writes cleared `/browse` while the app's entry
+  // lived under `/browse?v=...`, so a new flyer never reached the cached summary.
+  await test('route: a write that reshapes Browse makes the next summary a new build', async () => {
+    await withEdge(async (cachedCtx) => {
       let builds = 0;
       const counts = cachedCtx.browseStore.categoryCounts;
       cachedCtx.browseStore.categoryCounts = async (...a) => { builds += 1; return counts(...a); };
@@ -665,9 +674,46 @@ await (async () => {
       assert.equal(builds, 2, 'after a write the next read builds a new summary');
       await get('app-version-1');
       assert.equal(builds, 2, 'and that one is cached in turn');
-    } finally {
-      if (hadCaches) globalThis.caches = before; else delete globalThis.caches;
-    }
+    });
+  });
+
+  await test('route: a list is kept like the summary; the last one answers when the database refuses', async () => {
+    await withEdge(async (cachedCtx) => {
+      let builds = 0;
+      let busy = false;
+      const list = cachedCtx.browseStore.list;
+      cachedCtx.browseStore.list = async (p) => {
+        builds += 1;
+        if (busy) throw new Error('D1_ERROR: D1 DB is overloaded.');
+        return list(p);
+      };
+      const get = (query) => handleRequest(new Request(`https://engine.test/browse/offers?${query}`), cachedCtx);
+
+      const first = await get('dept=dairy-eggs&limit=5&v=1');
+      assert.equal(first.headers.get('Cache-Control'), 'public, max-age=600, s-maxage=3600');
+      const body = await first.json();
+      assert.ok(body.note && body.count === body.offers.length);
+      await get('limit=5&v=2&dept=dairy-eggs');
+      assert.equal(builds, 1, 'one entry whatever the order of the question and its ?v=');
+      await get('dept=dairy-eggs&limit=5&store=lulu');
+      await get('dept=dairy-eggs&limit=5&sort=price');
+      assert.equal(builds, 3, 'every parameter that changes the answer is part of the key');
+      assert.equal((await get('dept=nosuch')).status, 400);
+      assert.equal((await get('dept=nosuch')).status, 400, 'an error is not kept');
+
+      await markBrowseChanged(cachedCtx);
+      busy = true;
+      const last = await get('dept=dairy-eggs&limit=5');
+      assert.equal(builds, 4, 'after a write a new list is asked for');
+      assert.equal(last.status, 200);
+      assert.equal(last.headers.get('Cache-Control'), 'public, max-age=30', 'an older list: ask again soon');
+      assert.equal(last.headers.get('Access-Control-Allow-Origin'), '*');
+      assert.deepEqual(await last.json(), body);
+      await assert.rejects(get('dept=pantry'), /overloaded/, 'no older list to answer with');
+      busy = false;
+      assert.equal((await get('dept=dairy-eggs&limit=5')).headers.get('Cache-Control'), 'public, max-age=600, s-maxage=3600');
+      assert.equal(builds, 6);
+    });
   });
 
   test('route: GET /browse/offers validates the store id', async () => {

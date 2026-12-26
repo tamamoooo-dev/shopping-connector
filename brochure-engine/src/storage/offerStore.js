@@ -110,7 +110,6 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
     // fetch.
     async search({ q = '', store = '', region = '', currentOn = null, limit = 60 } = {}) {
       const tokens = queryTokens(q);
-      const hay = 'o._search_hay';
       const col = (c) => `o.${c}`;
       const where = [];
       const binds = [];
@@ -130,10 +129,11 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
       // brochure and stored page. Raw unbacked D4D rows may remain as history,
       // but they are not browseable products.
       where.push(`${col('brochure_id')} IS NOT NULL AND ${col('page_index')} IS NOT NULL`);
-      where.push(`EXISTS (
-        SELECT 1 FROM brochures b
-         WHERE b.id = ${col('brochure_id')}
-           AND b.pruned_at IS NULL
+      // The few hundred brochures are read once, not one for each offer. The
+      // plus keeps them a check: the offers are still found by their dates.
+      where.push(`+${col('brochure_id')} IN (
+        SELECT b.id FROM brochures b
+         WHERE b.pruned_at IS NULL
            AND b.source_type = 'images'
       )`);
       // Broad SQL prefilter only — final word-boundary relevance runs in JS
@@ -152,8 +152,10 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
       // "eggs" via "egg" but also "eggplant") > substring-only (0); the bands
       // sum across tokens and fill the window best-first, price ordering
       // within each band. search_text is space-normalized, so padding it with
-      // spaces makes ' tok ' an exact-word test.
+      // spaces (`hay` has one at each end) makes ' tok ' an exact-word test.
       const esc = (v) => v.replace(/[%_\\]/g, (c) => '\\' + c);
+      const tests = [];
+      const testBinds = [];
       const boundaryParts = [];
       const boundaryBinds = [];
       const groups = new Map();
@@ -167,32 +169,41 @@ export function createD1OfferStore(db, { builtArabicNamesEnabled = false } = {})
       // Repeated translations express the same condition. Keep their exact
       // ranking weight without cloning a large expression for each spelling.
       for (const { variants, weight } of groups.values()) {
-        where.push(`(${variants.map(() => `${hay} LIKE ? ESCAPE '\\'`).join(' OR ')})`);
-        for (const v of variants) binds.push(`%${esc(v)}%`);
-        boundaryParts.push(
-          `(CASE WHEN ${variants.map(() => `(' ' || ${hay} || ' ') LIKE ? ESCAPE '\\'`).join(' OR ')} THEN 2 ` +
-            `WHEN ${variants.map(() => `(' ' || ${hay}) LIKE ? ESCAPE '\\'`).join(' OR ')} THEN 1 ELSE 0 END) * ${weight}`,
-        );
+        const any = `(${variants.map(() => `hay LIKE ? ESCAPE '\\'`).join(' OR ')})`;
+        tests.push(any);
+        for (const v of variants) testBinds.push(`%${esc(v)}%`);
+        boundaryParts.push(`(CASE WHEN ${any} THEN 2 WHEN ${any} THEN 1 ELSE 0 END) * ${weight}`);
         for (const v of variants) boundaryBinds.push(`% ${esc(v)} %`);
         for (const v of variants) boundaryBinds.push(`% ${esc(v)}%`);
       }
-      const orderBy = boundaryParts.length
-        ? `ORDER BY (${boundaryParts.join(' + ')}) DESC, ${col('price')} ASC`
-        : `ORDER BY ${col('price')} ASC`;
-      // Alias the unchanged expression in a flattenable subquery. Repeating it
-      // for every synonym/boundary can exceed D1's 100 KB statement limit.
-      // No MATERIALIZED fence: the planner may keep the existing scan plan.
-      const from = tokens.length
-        ? `SELECT o.* FROM (SELECT o.*, ${enrichmentColumns}, ${CANON_HAYSTACK_SQL} AS _search_hay
-            FROM offers o ${ENRICH_JOIN}) o`
-        : `SELECT o.*, ${enrichmentColumns} FROM offers o ${ENRICH_JOIN}`;
-      const sql = `${from}
-        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-        ${orderBy} LIMIT ?`;
-      binds.push(...boundaryBinds);
-      binds.push(Math.max(1, Math.min(Number(limit) || 60, 300)));
-      const { results } = await db.prepare(sql).bind(...binds).all();
-      for (const row of results || []) delete row._search_hay;
+      const most = Math.max(1, Math.min(Number(limit) || 60, 300));
+      const scope = `FROM offers o ${ENRICH_JOIN} WHERE ${where.join(' AND ')}`;
+      if (!tokens.length) {
+        const { results } = await db
+          .prepare(`SELECT o.*, ${enrichmentColumns} ${scope} ORDER BY ${col('price')} ASC LIMIT ?`)
+          .bind(...binds, most).all();
+        return results || [];
+      }
+      // Two steps. The words of each offer are put together ONCE and compared,
+      // with only what the ranking needs beside them; then the full rows are
+      // read of the few that are wanted. LIMIT -1 is what makes it once: without
+      // it SQLite pastes that long expression, JSON reading included, into every
+      // comparison of every row (a second of D1's time for each search,
+      // 2026-12). It also keeps the statement far below D1's 100 KB.
+      const order = 'band DESC, price ASC, valid_to ASC, seq ASC';
+      const { results } = await db.prepare(`
+        WITH words AS (
+          SELECT o.id, o.price, o.valid_to, o.rowid AS seq, ' ' || ${CANON_HAYSTACK_SQL} || ' ' AS hay
+          ${scope} LIMIT -1
+        ), found AS MATERIALIZED (
+          SELECT id, price, valid_to, seq, ${boundaryParts.join(' + ')} AS band
+            FROM words WHERE ${tests.join(' AND ')}
+           ORDER BY ${order} LIMIT ?
+        )
+        SELECT o.*, ${enrichmentColumns}
+          FROM found f CROSS JOIN offers o ON o.id = f.id ${ENRICH_JOIN}
+         ORDER BY ${order.replace(/\b(?=band|price|valid_to|seq)/g, 'f.')}`)
+        .bind(...binds, ...boundaryBinds, ...testBinds, most).all();
       return results || [];
     },
 
